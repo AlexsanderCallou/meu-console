@@ -1,0 +1,9 @@
+NAME="Bazzite"
+VERSION="43.20261210 (Kinoite)"
+ID=bazzite
+ID_LIKE="fedora"
+VERSION_ID=43
+VERSION_CODENAME="Kinoite"
+PRETTY_NAME="Bazzite"
+VARIANT="Kinoite"
+VARIANT_ID=bazzite-nvidia

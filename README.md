@@ -33,8 +33,46 @@ partir da receita.
 
 ## Estado
 
-🚧 **Em planejamento.** O design e os planos de implementação estão sendo
-escritos; o script ainda não está disponível. Acompanhe por aqui.
+🚧 **Em construção — fase 1 (fundação) pronta, ainda não testada numa Bazzite real.**
+
+O `meu-console.sh` já faz a fundação:
+
+- **Base CLI** — programas de linha de comando (git, jq, fd, ripgrep, bat,
+  tmux, neovim, node) via **brew** (padrão) ou **distrobox**, sem camada visual.
+- **Rede** — prefere o cabo e deixa o Wi-Fi de reserva (failover pelo
+  NetworkManager).
+- **SSH só na rede local** — firewall liberado apenas para a sub-rede da LAN;
+  acesso por `<nome-da-máquina>.local` (mDNS). Nada exposto à internet.
+- **Agente de IA** — [Command Code](https://commandcode.ai) com guarda-corpo
+  (propõe → você confirma; nunca `sudo` silencioso; tudo registrado).
+- **Receita** — suas respostas ficam em `~/.config/meu-console/receita.conf`
+  (sem segredos; a chave de API vai num `secrets.env` com `chmod 600`).
+
+Próximas fases: console (Game Mode + controle), emulação, media center,
+streaming, loja de apps e o executor de IA.
+
+## Como usar
+
+Pré-requisito (manual): instalar a [Bazzite](https://bazzite.gg) — para placa
+Nvidia, a imagem `bazzite-nvidia`.
+
+```bash
+git clone https://github.com/AlexsanderCallou/meu-console.git
+cd meu-console
+./meu-console.sh          # pergunta na hora; Enter = padrão
+```
+
+Pode rodar quantas vezes quiser: o que já está feito é pulado. Ele nunca
+reinicia a máquina sozinho. Fora da Bazzite, ele recusa sem mexer em nada.
+
+## Desenvolvimento
+
+```bash
+bash -n meu-console.sh && shellcheck meu-console.sh tests/bin/* && bats tests/
+```
+
+Os testes rodam em qualquer Linux: os comandos do sistema (`nmcli`,
+`firewall-cmd`, `brew`...) são simulados por stubs em `tests/bin/`.
 
 ## Licença
 

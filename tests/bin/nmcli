@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Stub do nmcli.
+#  NM_DEVICES : saida de "device status" (formato -t DEVICE:TYPE:STATE)
+#  NM_CURRENT : "prioridade metrica" atuais de toda conexao (default "0 -1")
+# shellcheck source=/dev/null
+. "$(dirname "$0")/_log.sh"
+args="$*"
+case "$args" in
+  *"device status"*)
+    printf '%b\n' "${NM_DEVICES:-eth0:ethernet:connected\nwlan0:wifi:connected\nlo:loopback:connected (externally)}" ;;
+  *"GENERAL.CONNECTION device show"*)
+    echo "con-${args##* }" ;;
+  *"connection.autoconnect-priority,ipv4.route-metric connection show"*)
+    read -r p m <<<"${NM_CURRENT:-0 -1}"; echo "$p"; echo "$m" ;;
+  *) stub_log nmcli "$args" ;;
+esac

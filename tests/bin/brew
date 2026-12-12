@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Stub do brew. BREW_INSTALLED = formulas "ja instaladas" (separadas por espaco).
+# shellcheck source=/dev/null
+. "$(dirname "$0")/_log.sh"
+case "$1" in
+  list) for f in ${BREW_INSTALLED:-}; do echo "$f"; done ;;
+  *) stub_log brew "$*" ;;
+esac

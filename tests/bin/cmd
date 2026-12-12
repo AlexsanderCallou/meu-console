@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Stub do Command Code. CMD_FAIL=1 simula falha.
+# shellcheck source=/dev/null
+. "$(dirname "$0")/_log.sh"
+stub_log cmd "$*"
+[[ -n "${CMD_FAIL:-}" ]] && exit 1
+case "$1" in
+  --version) echo "0.99.0" ;;
+  -p) echo "ok" ;;
+esac

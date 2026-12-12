@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Stub do distrobox. DISTROBOX_BOXES = caixas existentes.
+# shellcheck source=/dev/null
+. "$(dirname "$0")/_log.sh"
+case "$1" in
+  list) echo "ID | NAME | STATUS | IMAGE"; for b in ${DISTROBOX_BOXES:-}; do echo "abc | $b | Up | fedora"; done ;;
+  *) stub_log distrobox "$*" ;;
+esac

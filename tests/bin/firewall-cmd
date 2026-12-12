@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Stub do firewall-cmd. FW_ZONE = zona padrao; FW_HAS = substrings de regras
+# que "ja existem" (respondem sim a --query-*).
+# shellcheck source=/dev/null
+. "$(dirname "$0")/_log.sh"
+args="$*"
+case "$args" in
+  *--get-default-zone*) echo "${FW_ZONE:-FedoraWorkstation}" ;;
+  *--query-*)
+    for h in ${FW_HAS:-}; do [[ "$args" == *"$h"* ]] && exit 0; done
+    exit 1 ;;
+  *) stub_log firewall-cmd "$args" ;;
+esac

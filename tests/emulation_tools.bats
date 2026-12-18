@@ -134,9 +134,15 @@ assert 'swanstation_GPU_PGXPTextureCorrection = "true"' in swan_text
 assert 'swanstation_GPU_PGXPVertexCache = "true"' in swan_text
 assert 'swanstation_GPU_PGXPColorCorrection = "true"' in swan_text
 assert 'swanstation_GPU_PGXPCulling = "true"' in swan_text
+assert 'swanstation_MemoryCards_Card1Type = "Libretro"' in swan_text
+assert 'swanstation_MemoryCards_Card2Type = "Shared"' in swan_text
+assert 'swanstation_MemoryCards_UsePlaylistTitle = "true"' in swan_text
 assert "swanstation_BIOS_PathNTSCU" not in swan_text
 shader_text = (ra_dir / "config/SwanStation/SwanStation.slangp").read_text(encoding="utf-8")
 assert shader_text == '#reference "/app/share/libretro/shaders/shaders_slang/crt/crt-guest-advanced-hd.slangp"\n'
+for core in ("Snes9x", "Mesen", "FCEUmm"):
+    preset = (ra_dir / f"config/{core}/{core}.slangp").read_text(encoding="utf-8")
+    assert preset == '#reference "/app/share/libretro/shaders/shaders_slang/crt/crt-guest-advanced.slangp"\n'
 assert len(list(ra_dir.glob("retroarch.cfg.bak-*"))) == 1
 assert len(list((ra_dir / "config/SwanStation").glob("SwanStation.opt.bak-*"))) == 1
 assert len(list((ra_dir / "config/SwanStation").glob("SwanStation.slangp.bak-*"))) == 1
@@ -165,6 +171,13 @@ assert cp.get("Hotkeys", "OpenPauseMenu") == "SDL-0/Back & SDL-0/FaceNorth"
 assert cp.get("Hotkeys", "SaveStateToSlot") == "SDL-0/Back & SDL-0/RightShoulder"
 assert cp.get("Hotkeys", "LoadStateFromSlot") == "SDL-0/Back & SDL-0/LeftShoulder"
 assert len(list(pcsx2_dir.glob("PCSX2.ini.bak-*"))) == 1
+for mcd_name in ("Mcd001.ps2", "Mcd002.ps2"):
+    sb_file = ssd / "saves/ps2" / mcd_name / "_pcsx2_superblock"
+    assert sb_file.is_file()
+    sb_bytes = sb_file.read_bytes()
+    assert len(sb_bytes) == 8192
+    assert sb_bytes.startswith(b"Sony PS2 Memory Card Format 1.2.0.0")
+    assert sb_bytes[0x16] == 0x6F
 
 es_res = mod.configure_esde(ssd, esde_home=esde_dir)
 assert es_res == {"es_settings": True, "psx_alt_emulator": True, "ps2_alt_emulator": True}
@@ -379,5 +392,37 @@ ssd_c = base / "ssd_c"
 ra_c = base / "ra_c"
 mod.configure_retroarch(ssd_c, cfg_dir=ra_c)
 assert "swanstation_BIOS_PathNTSCU" not in (ra_c / "config/SwanStation/SwanStation.opt").read_text(encoding="utf-8")
+PY
+}
+
+@test "setup-emulation.py replaces unformatted 0xFF PS2 cards with formatted folder cards without touching existing saves" {
+  python3 - "$REPO/tools/setup-emulation.py" "$BATS_TEST_TMPDIR" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("se", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+ssd = Path(sys.argv[2]) / "ssd"
+ps2_saves = ssd / "saves/ps2"
+ps2_saves.mkdir(parents=True)
+
+# Slot 1: unformatted 0xFF card (no saves) -> should be converted to formatted folder card
+(ps2_saves / "Mcd001.ps2").write_bytes(b"\xff" * 4096)
+# Slot 2: formatted card with real user save data -> must NEVER be overwritten
+existing_save = b"Sony PS2 Memory Card Format 1.2.0.0" + b"\x00" * 1024
+(ps2_saves / "Mcd002.ps2").write_bytes(existing_save)
+
+assert mod.ensure_ps2_memory_cards(ssd) is True
+assert (ps2_saves / "Mcd001.ps2").is_dir()
+sb = (ps2_saves / "Mcd001.ps2/_pcsx2_superblock").read_bytes()
+assert len(sb) == 8192 and sb.startswith(b"Sony PS2 Memory Card Format 1.2.0.0")
+assert (ps2_saves / "Mcd002.ps2").is_file()
+assert (ps2_saves / "Mcd002.ps2").read_bytes() == existing_save
+
+# Second run is strictly idempotent
+assert mod.ensure_ps2_memory_cards(ssd) is False
 PY
 }

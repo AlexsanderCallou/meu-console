@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -299,16 +300,24 @@ def configure_retroarch(roms_root: Path, cfg_dir: Path | None = None) -> tuple[b
         "swanstation_GPU_PGXPColorCorrection": "true",
         "swanstation_GPU_PGXPCulling": "true",
         "swanstation_BIOS_PatchFastBoot": "false",
+        "swanstation_MemoryCards_Card1Type": "Libretro",
+        "swanstation_MemoryCards_Card2Type": "Shared",
+        "swanstation_MemoryCards_UsePlaylistTitle": "true",
     }
     bios_dir = roms_root / "bios"
     if (bios_dir / "scph1001.bin").is_file() and not (bios_dir / "scph5501.bin").is_file():
         swan_updates["swanstation_BIOS_PathNTSCU"] = "scph1001.bin"
     swan_changed = atomic_write(swan_path, merge_key_value_cfg(swan_existing, swan_updates))
 
-    # PS1-only subtle CRT shader preset optimized for upscaled 4x 3D on 1080p/4K TVs
-    shader_preset_path = cfg_dir / "config/SwanStation/SwanStation.slangp"
-    shader_preset = '#reference "/app/share/libretro/shaders/shaders_slang/crt/crt-guest-advanced-hd.slangp"\n'
-    shader_changed = atomic_write(shader_preset_path, shader_preset)
+    # Core CRT shader presets tuned for 1080p/4K TVs (HD preset for upscaled 4x PS1, 240p CRT for SNES/NES)
+    shader_changed = atomic_write(
+        cfg_dir / "config/SwanStation/SwanStation.slangp",
+        '#reference "/app/share/libretro/shaders/shaders_slang/crt/crt-guest-advanced-hd.slangp"\n',
+    )
+    crt_240p = '#reference "/app/share/libretro/shaders/shaders_slang/crt/crt-guest-advanced.slangp"\n'
+    for core in ("Snes9x", "Mesen", "FCEUmm"):
+        if atomic_write(cfg_dir / f"config/{core}/{core}.slangp", crt_240p):
+            shader_changed = True
     return ra_changed, (swan_changed or shader_changed)
 
 
@@ -358,6 +367,77 @@ def merge_ini_sections(existing: str, desired: dict[str, dict[str, str]]) -> str
         out.extend(body)
         out.append("")
     return "\n".join(out).rstrip() + "\n"
+
+
+def build_ps2_superblock() -> bytes:
+    """Return an 8192-byte formatted PCSX2 FolderMemoryCard `_pcsx2_superblock`."""
+    header = struct.pack(
+        "<28s12sHHHHIIIIIIQ32I32IBB",
+        b"Sony PS2 Memory Card Format ",
+        b"1.2.0.0\x00\x00\x00\x00\x00",
+        512,        # page_len
+        2,          # pages_per_cluster
+        16,         # pages_per_block
+        0xFF00,     # unused
+        8192,       # clusters_per_card (standard 8 MB virtual card layout)
+        41,         # alloc_offset
+        8135,       # alloc_end
+        0,          # rootdir_cluster
+        1023,       # backup_block1
+        1022,       # backup_block2
+        0,          # padding0x48
+        8, *([0xFFFFFFFF] * 31),   # ifc_list
+        *([0xFFFFFFFF] * 32),      # bad_block_list
+        2,          # card_type (PS2)
+        0x2B,       # card_flags (ECC + bad block + erase zeroes)
+    )
+    return header + b"\xff" * (8192 - len(header))
+
+
+def _is_unformatted_ps2_file(path: Path) -> bool:
+    if not path.is_file() or path.stat().st_size == 0:
+        return False
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            if any(b != 0xFF for b in chunk):
+                return False
+    return True
+
+
+def ensure_ps2_memory_cards(roms_root: Path) -> bool:
+    """Ensure pre-formatted PCSX2 folder memory cards exist for Slots 1 and 2."""
+    ps2_saves = roms_root / "saves/ps2"
+    ps2_saves.mkdir(parents=True, exist_ok=True)
+    superblock = build_ps2_superblock()
+    changed = False
+
+    for name in ("Mcd001.ps2", "Mcd002.ps2"):
+        target = ps2_saves / name
+        if target.is_file():
+            if not _is_unformatted_ps2_file(target):
+                continue
+            target.unlink()
+        target.mkdir(exist_ok=True)
+        sb_file = target / "_pcsx2_superblock"
+        if sb_file.is_file() and sb_file.stat().st_size == len(superblock) and sb_file.read_bytes()[0x16] == 0x6F:
+            continue
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=target, delete=False, mode="wb") as tmp:
+                tmp.write(superblock)
+                tmp_path = Path(tmp.name)
+            tmp_path.chmod(0o644)
+            os.replace(tmp_path, sb_file)
+        except Exception:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+            raise
+        changed = True
+
+    return changed
 
 
 def configure_pcsx2(roms_root: Path, ini_dir: Path | None = None) -> bool:
@@ -440,7 +520,9 @@ def configure_pcsx2(roms_root: Path, ini_dir: Path | None = None) -> bool:
             "LoadStateFromSlot": "SDL-0/Back & SDL-0/LeftShoulder",
         },
     }
-    return atomic_write(ini_path, merge_ini_sections(existing, desired))
+    ini_changed = atomic_write(ini_path, merge_ini_sections(existing, desired))
+    mcd_changed = ensure_ps2_memory_cards(roms_root)
+    return ini_changed or mcd_changed
 
 
 def _update_esde_settings_xml(

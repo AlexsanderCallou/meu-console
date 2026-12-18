@@ -54,11 +54,13 @@ directly on Bazzite):
   existing profiles or local media sources.
 - `tools/setup-emulation.py` — installs and configures **ES-DE** (official
   Linux x64 AppImage), **RetroArch** (`org.libretro.RetroArch` + `Mesen`,
-  `FCEUmm`, `Snes9x`, and `SwanStation` with 4x/PGXP/True Color +
-  `crt-guest-advanced-hd.slangp` for PS1), and **PCSX2** (`net.pcsx2.PCSX2`
-  Vulkan 4x 1440p, 16x AF, Anti-Blur, Widescreen & No-Interlacing patches, CAS
-  35%, FXAA), prompts for the emulation storage root, creates the folder tree,
-  configures unified `Select`-modifier controller hotkeys, and registers a
+  `FCEUmm`, `Snes9x` with `crt-guest-advanced.slangp` 4K CRT shader, and
+  `SwanStation` with 4x/PGXP/True Color + `crt-guest-advanced-hd.slangp` +
+  Slot 1 per-game and Slot 2 shared memory cards), and **PCSX2**
+  (`net.pcsx2.PCSX2` Vulkan 4x 1440p, 16x AF, Anti-Blur, Widescreen &
+  No-Interlacing patches, CAS 35%, FXAA, plus pre-formatted Folder Memory Cards
+  for Slots 1 & 2), prompts for the emulation storage root, creates the folder
+  tree, configures unified `Select`-modifier controller hotkeys, and registers a
   single `Emulators` shortcut in Steam Gaming Mode.
 - `tools/setup-decky-theme.py` & `tools/meu-console-tv-theme/` — installs Decky
   CSS Loader and the lightweight `meu-console TV` console UI theme (Home

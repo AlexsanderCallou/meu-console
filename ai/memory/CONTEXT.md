@@ -36,10 +36,12 @@
     (official Linux x64 AppImage with checksum verification, readable default
     theme), **RetroArch** (`org.libretro.RetroArch` with `glcore`, `wayland`
     input, `sdl2` joypad, `pause_nonactive=false`, direct SDL2 Player 1
-    bindings, `Mesen`/`FCEUmm`/`Snes9x`, and `SwanStation` 4x + PGXP + True
-    Color + `crt-guest-advanced-hd.slangp` PS1 shader), and **PCSX2**
-    (`net.pcsx2.PCSX2` Vulkan 4x 1440p, 16x AF, Anti-Blur, Widescreen &
-    No-Interlacing patches, CAS 35%, FXAA), creates the clean
+    bindings, `Mesen`/`FCEUmm`/`Snes9x` with `crt-guest-advanced.slangp` 4K CRT
+    shader, and `SwanStation` 4x + PGXP + True Color +
+    `crt-guest-advanced-hd.slangp` shader + Slot 1 per-game & Slot 2 shared
+    memory cards), and **PCSX2** (`net.pcsx2.PCSX2` Vulkan 4x 1440p, 16x AF,
+    Anti-Blur, Widescreen & No-Interlacing patches, CAS 35%, FXAA, plus
+    pre-formatted Folder Memory Cards for Slots 1 & 2), creates the clean
     ROM/BIOS/save/media folder tree, configures unified `Select`-modifier
     gamepad hotkeys (`Select + Start` exit, `Select + Y` menu, `Select + RB/LB`
     save/load), and registers a single `Emulators` shortcut in Steam Gaming

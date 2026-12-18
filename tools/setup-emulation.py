@@ -238,6 +238,8 @@ def configure_retroarch(roms_root: Path, cfg_dir: Path | None = None) -> tuple[b
         "video_driver": "vulkan",
         "menu_driver": "ozone",
         "input_autodetect_enable": "true",
+        "input_joypad_driver": "sdl2",
+        "joypad_autoconfig_dir": "/app/share/libretro/autoconfig",
         "input_menu_toggle_gamepad_combo": "2",
         "input_quit_gamepad_combo": "4",
         "quit_press_twice": "false",

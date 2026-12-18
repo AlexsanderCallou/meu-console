@@ -33,13 +33,13 @@ STEAM = HOME / ".local/share/Steam/userdata"
 STEAM_CONTROLLER_CONFIGS = HOME / ".local/share/Steam/steamapps/common/Steam Controller Configs"
 MARKER = "Managed by meu-console streaming setup"
 LAYOUT_TITLE = "Console Streaming (meu-console)"
-LAYOUT_VERSION_TS = "1797553000"
+LAYOUT_VERSION_TS = "1797595000"
 STEAM64_BASE = 76561197960265728
 
 STREAMING_CONTROLLER_VDF = """"controller_mappings"
 {{
 	"version"		"3"
-	"revision"		"2"
+	"revision"		"3"
 	"title"		"#Title"
 	"description"		"#Description"
 	"creator"		"{creator}"
@@ -56,7 +56,12 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 		"english"
 		{{
 			"title"		"Console Streaming (meu-console)"
-			"description"		"Left Stick: Mouse (Hold LT: Precision) | A: Click | B: Back | X: Keyboard | Y: Play/Pause | Right Stick: Scroll & Seek | LB/RB: Volume | Start: Esc | Select: Close"
+			"description"		"Web Browser layout: Right Stick: Mouse | RT: Left Click | LT: Right Click | Left Stick: Scroll | A: Enter/Play | B/LB: Back | RB: Forward | X: Keyboard | Y: F11 | D-pad: Arrows | Start: Esc | Select: Close"
+		}}
+		"brazilian"
+		{{
+			"title"		"Console Streaming (meu-console)"
+			"description"		"Layout Web Browser: Analogico Dir: Mouse | RT: Clique Esq | LT: Clique Dir | Analogico Esq: Scroll | A: Enter/Play | B/LB: Voltar | RB: Avancar | X: Teclado | Y: F11 | D-pad: Setas | Start: Esc | Select: Fechar"
 		}}
 	}}
 	"group"
@@ -75,11 +80,8 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 					{{
 						"bindings"
 						{{
-							"binding"		"mouse_button LEFT, Click, , "
-						}}
-						"settings"
-						{{
-							"haptic_intensity"		"1"
+							"binding"		"key_press RETURN, Enter/Play, , "
+							"binding"		"key_press SPACE, , "
 						}}
 					}}
 				}}
@@ -127,7 +129,7 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 					{{
 						"bindings"
 						{{
-							"binding"		"key_press SPACE, Play/Pause, , "
+							"binding"		"key_press F11, Fullscreen, , "
 						}}
 					}}
 				}}
@@ -158,8 +160,21 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 						"settings"
 						{{
 							"hold_repeats"		"1"
-							"repeat_rate"		"55"
+							"repeat_rate"		"50"
 							"interruptable"		"0"
+						}}
+					}}
+					"Long_Press"
+					{{
+						"bindings"
+						{{
+							"binding"		"mouse_wheel SCROLL_UP, , "
+						}}
+						"settings"
+						{{
+							"hold_repeats"		"1"
+							"repeat_rate"		"74"
+							"haptic_intensity"		"0"
 						}}
 					}}
 				}}
@@ -180,56 +195,21 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 						"settings"
 						{{
 							"hold_repeats"		"1"
-							"repeat_rate"		"55"
+							"repeat_rate"		"50"
 							"interruptable"		"0"
 						}}
 					}}
-				}}
-				"disabled_activators"
-				{{
-				}}
-			}}
-			"dpad_east"
-			{{
-				"activators"
-				{{
-					"Full_Press"
+					"Long_Press"
 					{{
 						"bindings"
 						{{
-							"binding"		"key_press RIGHT_ARROW, Seek Forward, , "
+							"binding"		"mouse_wheel SCROLL_DOWN, , "
 						}}
-					}}
-				}}
-				"disabled_activators"
-				{{
-				}}
-			}}
-			"dpad_west"
-			{{
-				"activators"
-				{{
-					"Full_Press"
-					{{
-						"bindings"
+						"settings"
 						{{
-							"binding"		"key_press LEFT_ARROW, Seek Back, , "
-						}}
-					}}
-				}}
-				"disabled_activators"
-				{{
-				}}
-			}}
-			"click"
-			{{
-				"activators"
-				{{
-					"Full_Press"
-					{{
-						"bindings"
-						{{
-							"binding"		"key_press F, Video Fullscreen, , "
+							"hold_repeats"		"1"
+							"repeat_rate"		"74"
+							"haptic_intensity"		"0"
 						}}
 					}}
 				}}
@@ -260,11 +240,11 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 					{{
 						"bindings"
 						{{
-							"binding"		"mode_shift joystick 12"
+							"binding"		"mouse_button RIGHT, Right Click, , "
 						}}
 						"settings"
 						{{
-							"interruptable"		"0"
+							"haptic_intensity"		"2"
 						}}
 					}}
 				}}
@@ -290,11 +270,11 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 					{{
 						"bindings"
 						{{
-							"binding"		"key_press RETURN, Enter, , "
+							"binding"		"mouse_button LEFT, Left Click, , "
 						}}
 						"settings"
 						{{
-							"haptic_intensity"		"1"
+							"haptic_intensity"		"2"
 						}}
 					}}
 				}}
@@ -400,7 +380,7 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 					{{
 						"bindings"
 						{{
-							"binding"		"mouse_button LEFT, Click, , "
+							"binding"		"mouse_button LEFT, Left Click, , "
 						}}
 					}}
 				}}
@@ -413,39 +393,7 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 		{{
 			"curve_exponent"		"4"
 			"output_joystick"		"2"
-			"sensitivity"		"135"
-		}}
-	}}
-	"group"
-	{{
-		"id"		"12"
-		"mode"		"joystick_mouse"
-		"name"		"Precision Cursor"
-		"description"		""
-		"inputs"
-		{{
-			"click"
-			{{
-				"activators"
-				{{
-					"Full_Press"
-					{{
-						"bindings"
-						{{
-							"binding"		"mouse_button LEFT, Click, , "
-						}}
-					}}
-				}}
-				"disabled_activators"
-				{{
-				}}
-			}}
-		}}
-		"settings"
-		{{
-			"curve_exponent"		"4"
-			"output_joystick"		"2"
-			"sensitivity"		"42"
+			"sensitivity"		"100"
 		}}
 	}}
 	"group"
@@ -502,13 +450,7 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 					{{
 						"bindings"
 						{{
-							"binding"		"key_press VOLUME_DOWN, Volume Down, , "
-						}}
-						"settings"
-						{{
-							"hold_repeats"		"1"
-							"repeat_rate"		"60"
-							"interruptable"		"0"
+							"binding"		"mouse_button BACK, Back, , "
 						}}
 					}}
 				}}
@@ -524,77 +466,7 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 					{{
 						"bindings"
 						{{
-							"binding"		"key_press VOLUME_UP, Volume Up, , "
-						}}
-						"settings"
-						{{
-							"hold_repeats"		"1"
-							"repeat_rate"		"60"
-							"interruptable"		"0"
-						}}
-					}}
-				}}
-				"disabled_activators"
-				{{
-				}}
-			}}
-			"button_back_left"
-			{{
-				"activators"
-				{{
-					"Full_Press"
-					{{
-						"bindings"
-						{{
-							"binding"		"mouse_button RIGHT, Right Click, , "
-						}}
-					}}
-				}}
-				"disabled_activators"
-				{{
-				}}
-			}}
-			"button_back_right"
-			{{
-				"activators"
-				{{
-					"Full_Press"
-					{{
-						"bindings"
-						{{
-							"binding"		"key_press F5, Reload, , "
-						}}
-					}}
-				}}
-				"disabled_activators"
-				{{
-				}}
-			}}
-			"button_back_left_upper"
-			{{
-				"activators"
-				{{
-					"Full_Press"
-					{{
-						"bindings"
-						{{
-							"binding"		"key_press F, Video Fullscreen, , "
-						}}
-					}}
-				}}
-				"disabled_activators"
-				{{
-				}}
-			}}
-			"button_back_right_upper"
-			{{
-				"activators"
-				{{
-					"Full_Press"
-					{{
-						"bindings"
-						{{
-							"binding"		"key_press F11, Browser Fullscreen, , "
+							"binding"		"mouse_button FORWARD, Forward, , "
 						}}
 					}}
 				}}
@@ -612,12 +484,11 @@ STREAMING_CONTROLLER_VDF = """"controller_mappings"
 		{{
 			"6"		"switch active"
 			"0"		"button_diamond active"
-			"11"		"joystick active"
-			"12"		"joystick active modeshift"
+			"1"		"joystick active"
 			"4"		"left_trigger active"
 			"5"		"right_trigger active"
 			"9"		"dpad active"
-			"1"		"right_joystick active"
+			"11"		"right_joystick active"
 		}}
 	}}
 	"settings"

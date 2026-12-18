@@ -58,7 +58,10 @@ esde_dir = fake_home / "ES-DE"
 # Pre-seed existing user settings across every config file
 (ra_dir / "config/SwanStation").mkdir(parents=True)
 (ra_dir / "retroarch.cfg").write_text('custom_user_key = "keep_me"\nvideo_fullscreen = "false"\n', encoding="utf-8")
-(ra_dir / "config/SwanStation/SwanStation.opt").write_text('custom_opt = "keep"\nswanstation_GPU_ResolutionScale = "1"\n', encoding="utf-8")
+(ra_dir / "config/SwanStation/SwanStation.opt").write_text(
+    'custom_opt = "keep"\nswanstation_GPU_Renderer = "Vulkan"\nswanstation_GPU_ResolutionScale = "1"\n',
+    encoding="utf-8",
+)
 
 pcsx2_dir.mkdir(parents=True)
 (pcsx2_dir / "PCSX2.ini").write_text("[CustomSection]\nKeep = yes\n[EmuCore/GS]\nRenderer = 12\n", encoding="utf-8")
@@ -86,14 +89,41 @@ assert mod.configure_retroarch(ssd, cfg_dir=ra_dir) == (True, True)
 ra_text = (ra_dir / "retroarch.cfg").read_text(encoding="utf-8")
 assert 'custom_user_key = "keep_me"' in ra_text
 assert f'system_directory = "{ssd / "bios"}"' in ra_text
+assert 'video_fullscreen = "true"' in ra_text
+assert 'video_windowed_fullscreen = "true"' in ra_text
+assert 'video_driver = "glcore"' in ra_text
+assert 'aspect_ratio_index = "22"' in ra_text
+assert 'video_force_aspect = "true"' in ra_text
+assert 'input_driver = "wayland"' in ra_text
+assert 'pause_nonactive = "false"' in ra_text
 assert 'input_joypad_driver = "sdl2"' in ra_text
 assert 'joypad_autoconfig_dir = "/app/share/libretro/autoconfig"' in ra_text
-assert 'input_player1_b_btn = "0"' in ra_text
-assert 'input_player1_start_btn = "6"' in ra_text
 assert 'input_player1_analog_dpad_mode = "1"' in ra_text
-assert 'input_quit_gamepad_combo = "4"' in ra_text
+for k, v in (
+    ("input_player1_b_btn", "0"), ("input_player1_a_btn", "1"),
+    ("input_player1_y_btn", "2"), ("input_player1_x_btn", "3"),
+    ("input_player1_select_btn", "4"), ("input_player1_start_btn", "6"),
+    ("input_player1_l3_btn", "7"), ("input_player1_r3_btn", "8"),
+    ("input_player1_l_btn", "9"), ("input_player1_r_btn", "10"),
+    ("input_player1_up_btn", "11"), ("input_player1_down_btn", "12"),
+    ("input_player1_left_btn", "13"), ("input_player1_right_btn", "14"),
+    ("input_player1_l2_axis", "+4"), ("input_player1_r2_axis", "+5"),
+    ("input_player1_l_x_plus_axis", "+0"), ("input_player1_l_x_minus_axis", "-0"),
+    ("input_player1_l_y_plus_axis", "+1"), ("input_player1_l_y_minus_axis", "-1"),
+    ("input_player1_r_x_plus_axis", "+2"), ("input_player1_r_x_minus_axis", "-2"),
+    ("input_player1_r_y_plus_axis", "+3"), ("input_player1_r_y_minus_axis", "-3"),
+):
+    assert f'{k} = "{v}"' in ra_text, f"missing {k}={v}"
+assert 'input_menu_toggle_gamepad_combo = "0"' in ra_text
+assert 'input_quit_gamepad_combo = "0"' in ra_text
+assert 'input_enable_hotkey_btn = "4"' in ra_text
+assert 'input_exit_emulator_btn = "6"' in ra_text
+assert 'input_menu_toggle_btn = "3"' in ra_text
+assert 'input_save_state_btn = "10"' in ra_text
+assert 'input_load_state_btn = "9"' in ra_text
 swan_text = (ra_dir / "config/SwanStation/SwanStation.opt").read_text(encoding="utf-8")
 assert 'custom_opt = "keep"' in swan_text
+assert 'swanstation_GPU_Renderer = "OpenGL"' in swan_text
 assert 'swanstation_GPU_ResolutionScale = "4"' in swan_text
 assert len(list(ra_dir.glob("retroarch.cfg.bak-*"))) == 1
 assert len(list((ra_dir / "config/SwanStation").glob("SwanStation.opt.bak-*"))) == 1
@@ -103,6 +133,10 @@ ini_text = (pcsx2_dir / "PCSX2.ini").read_text(encoding="utf-8")
 assert "Keep = yes" in ini_text
 assert "Renderer = 14" in ini_text
 assert "SetupWizardIncomplete = false" in ini_text
+assert "ShutdownVM = SDL-0/Back & SDL-0/Start" in ini_text
+assert "OpenPauseMenu = SDL-0/Back & SDL-0/FaceNorth" in ini_text
+assert "SaveStateToSlot = SDL-0/Back & SDL-0/RightShoulder" in ini_text
+assert "LoadStateFromSlot = SDL-0/Back & SDL-0/LeftShoulder" in ini_text
 assert f"Bios = {ssd / 'bios/pcsx2'}" in ini_text
 assert len(list(pcsx2_dir.glob("PCSX2.ini.bak-*"))) == 1
 
@@ -239,4 +273,46 @@ PY
   [[ "$output" == *'"steam_status": "skipped-prepare-only"'* ]]
   stub_log_of flatpak | grep -q "override --user --filesystem=$BATS_TEST_TMPDIR/cli-roms:rw org.libretro.RetroArch"
   stub_log_of flatpak | grep -q "override --user --filesystem=$BATS_TEST_TMPDIR/cli-roms:rw net.pcsx2.PCSX2"
+}
+
+@test "setup-emulation.py selects readable default ES-DE theme only when unset and respects single-quoted XML" {
+  python3 - "$REPO/tools/setup-emulation.py" "$BATS_TEST_TMPDIR" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("se", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+base = Path(sys.argv[2])
+ssd = base / "ssd"
+
+# Case 1: Fresh ES-DE without art-book-next -> sets slate-es-de, idempotent even if art-book-next appears later
+es1 = base / "es1"
+res1 = mod.configure_esde(ssd, esde_home=es1)
+assert res1["es_settings"] is True
+xml1 = (es1 / "settings/es_settings.xml").read_text(encoding="utf-8")
+assert 'name="Theme" value="slate-es-de"' in xml1
+assert "ThemeColorScheme" not in xml1
+(es1 / "themes/art-book-next-es-de").mkdir(parents=True)
+res1b = mod.configure_esde(ssd, esde_home=es1)
+assert res1b["es_settings"] is False
+assert 'name="Theme" value="slate-es-de"' in (es1 / "settings/es_settings.xml").read_text(encoding="utf-8")
+
+# Case 2: Fresh ES-DE with art-book-next preinstalled -> sets art-book-next-es-de and stays idempotent
+es2 = base / "es2"
+(es2 / "themes/art-book-next-es-de").mkdir(parents=True)
+res2 = mod.configure_esde(ssd, esde_home=es2)
+assert res2["es_settings"] is True
+assert 'name="Theme" value="art-book-next-es-de"' in (es2 / "settings/es_settings.xml").read_text(encoding="utf-8")
+assert mod.configure_esde(ssd, esde_home=es2)["es_settings"] is False
+
+# Case 3: Existing single-quoted XML Theme attribute is preserved (not overwritten)
+es3 = base / "es3"
+(es3 / "settings").mkdir(parents=True)
+(es3 / "settings/es_settings.xml").write_text("<?xml version='1.0'?>\n<string name='Theme' value='iconic-es-de' />\n", encoding="utf-8")
+mod.configure_esde(ssd, esde_home=es3)
+assert 'name="Theme" value="iconic-es-de"' in (es3 / "settings/es_settings.xml").read_text(encoding="utf-8")
+PY
 }

@@ -97,12 +97,13 @@ files into the generated root directory (for example `/var/mnt/roms`):
 └── media/       # ES-DE game artwork (covers, screenshots, titlescreens)
 ```
 
-Default controller hotkeys configured across RetroArch and PCSX2:
+Default controller hotkeys configured across RetroArch and PCSX2 (using `Select`
+as modifier to avoid conflicts with `L3`/`R3` in PS1/PS2 games):
 
 - **`Select + Start`** — exit game and return to ES-DE.
-- **`L3 + R3`** — open emulator Quick Menu / Pause Menu (save/load state, disc
-  control, video options).
-- **`Select + R1` / `Select + L1`** — quick save / quick load state (PCSX2).
+- **`Select + Y` (top face button / Triangle)** — open emulator Quick Menu /
+  Pause Menu (save/load state, disc control, video options).
+- **`Select + RB` / `Select + LB`** — quick save / quick load state.
 
 ## Validation status
 

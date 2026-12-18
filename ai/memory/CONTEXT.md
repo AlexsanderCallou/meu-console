@@ -33,13 +33,16 @@
     legitimate subscription streaming add-ons in Flatpak Kodi (`tv.kodi.Kodi`)
     while preserving existing profiles (`Owner`/`Kids`) and local media sources.
   - `tools/setup-emulation.py`: idempotently installs and configures **ES-DE**
-    (official Linux x64 AppImage with checksum verification), **RetroArch**
-    (`org.libretro.RetroArch` + `Mesen`, `FCEUmm`, `Snes9x`, and `SwanStation`
-    cores), and **PCSX2** (`net.pcsx2.PCSX2` Vulkan 1080p), creates the clean
-    ROM/BIOS/save/media folder tree, configures unified gamepad hotkeys
-    (`Select + Start` exit, `L3 + R3` menu), and registers a single `Emulators`
-    shortcut in Steam Gaming Mode. Manual/AI-assisted ROM and BIOS placement
-    conventions are documented in `README.md`.
+    (official Linux x64 AppImage with checksum verification, readable default
+    theme), **RetroArch** (`org.libretro.RetroArch` with `glcore`, `wayland`
+    input, `sdl2` joypad, `pause_nonactive=false`, direct SDL2 Player 1
+    bindings, and `Mesen`, `FCEUmm`, `Snes9x`, and `SwanStation` cores), and
+    **PCSX2** (`net.pcsx2.PCSX2` Vulkan 1080p), creates the clean
+    ROM/BIOS/save/media folder tree, configures unified `Select`-modifier
+    gamepad hotkeys (`Select + Start` exit, `Select + Y` menu, `Select + RB/LB`
+    save/load), and registers a single `Emulators` shortcut in Steam Gaming
+    Mode. Manual/AI-assisted ROM and BIOS placement conventions are documented
+    in `README.md`.
   - `tools/setup-decky-theme.py` + `tools/meu-console-tv-theme/`: deploys the
     self-contained `meu-console TV` v1.1 CSS Loader theme targeting Steam's
     12-character CSS module hashes (Home cleanup preserving Library, full-screen
@@ -62,7 +65,10 @@
   checks on the target console across all 12 streaming apps and Kodi add-ons.
 - Test launching NES, SNES, PS1 (including multi-disc `.m3u`), and PS2 games
   from `Emulators` (ES-DE) in Steam Gaming Mode and verify `Select + Start`
-  return-to-ES-DE and `L3 + R3` quick menu hotkeys.
+  exit, `Select + Y` quick menu, and `Select + RB/LB` save/load hotkeys.
+- Decide and apply optional PS1 (`SwanStation` + `crt-guest-advanced` / PGXP
+  tweaks) and PS2 (`PCSX2` 16x AF, Anti-Blur, Widescreen Patches, CAS/FXAA)
+  visual enhancements on the target console.
 - Backlog: evaluate building a dedicated artwork scraper tool (e.g., ScreenScraper
   / TheGamesDB) for any titles missing from Libretro Thumbnails.
 - Validate LAN-only SSH key auth and Ethernet-to-Wi-Fi failover on the target
@@ -72,5 +78,5 @@
 
 ## Next action
 
-- Verify ES-DE game launch and cover display in Steam Gaming Mode on the TV,
-  then delete the temporary `~/Downloads/rooms` backup once confirmed working.
+- Confirm PS1 cover display and visual enhancement preferences (SwanStation and
+  PCSX2) in Steam Gaming Mode on the TV.

@@ -235,16 +235,27 @@ def configure_retroarch(roms_root: Path, cfg_dir: Path | None = None) -> tuple[b
         "sort_savefiles_enable": "true",
         "sort_savestates_enable": "true",
         "video_fullscreen": "true",
-        "video_driver": "vulkan",
+        "video_windowed_fullscreen": "true",
+        "video_driver": "glcore",
+        "aspect_ratio_index": "22",
+        "video_force_aspect": "true",
         "menu_driver": "ozone",
+        "input_driver": "wayland",
         "input_autodetect_enable": "true",
         "input_joypad_driver": "sdl2",
         "joypad_autoconfig_dir": "/app/share/libretro/autoconfig",
+        "pause_nonactive": "false",
         "input_player1_joypad_index": "0",
         "input_player1_analog_dpad_mode": "1",
         "all_users_control_menu": "true",
-        "input_menu_toggle_gamepad_combo": "2",
-        "input_quit_gamepad_combo": "4",
+        # Safe Select-modifier hotkeys (no L3+R3 conflicts with PS1/PS2 games)
+        "input_menu_toggle_gamepad_combo": "0",
+        "input_quit_gamepad_combo": "0",
+        "input_enable_hotkey_btn": "4",
+        "input_exit_emulator_btn": "6",
+        "input_menu_toggle_btn": "3",
+        "input_save_state_btn": "10",
+        "input_load_state_btn": "9",
         "quit_press_twice": "false",
         # Standard SDL2 GameController fallback bindings for Player 1
         "input_player1_b_btn": "0",
@@ -277,7 +288,7 @@ def configure_retroarch(roms_root: Path, cfg_dir: Path | None = None) -> tuple[b
     swan_path = cfg_dir / "config/SwanStation/SwanStation.opt"
     swan_existing = swan_path.read_text(encoding="utf-8", errors="replace") if swan_path.is_file() else ""
     swan_updates = {
-        "swanstation_GPU_Renderer": "Vulkan",
+        "swanstation_GPU_Renderer": "OpenGL",
         "swanstation_GPU_ResolutionScale": "4",
         "swanstation_GPU_PGXPEnable": "true",
         "swanstation_GPU_PGXPVertexCache": "true",
@@ -400,7 +411,7 @@ def configure_pcsx2(roms_root: Path, ini_dir: Path | None = None) -> bool:
         },
         "Hotkeys": {
             "ShutdownVM": "SDL-0/Back & SDL-0/Start",
-            "OpenPauseMenu": "SDL-0/LeftStick & SDL-0/RightStick",
+            "OpenPauseMenu": "SDL-0/Back & SDL-0/FaceNorth",
             "SaveStateToSlot": "SDL-0/Back & SDL-0/RightShoulder",
             "LoadStateFromSlot": "SDL-0/Back & SDL-0/LeftShoulder",
         },
@@ -408,7 +419,12 @@ def configure_pcsx2(roms_root: Path, ini_dir: Path | None = None) -> bool:
     return atomic_write(ini_path, merge_ini_sections(existing, desired))
 
 
-def _update_esde_settings_xml(existing: str, strings: dict[str, str], bools: dict[str, str]) -> str:
+def _update_esde_settings_xml(
+    existing: str,
+    strings: dict[str, str],
+    bools: dict[str, str],
+    default_strings: dict[str, str] | None = None,
+) -> str:
     body = existing.strip()
     if body:
         body_no_decl = re.sub(r"^\s*<\?xml[^>]*\?>\s*", "", body)
@@ -423,6 +439,11 @@ def _update_esde_settings_xml(existing: str, strings: dict[str, str], bools: dic
                 elem = ET.SubElement(root, tag, {"name": name, "value": val})
             else:
                 elem.attrib["value"] = val
+
+    for name, val in (default_strings or {}).items():
+        elem = next((el for el in root.findall("string") if el.attrib.get("name") == name), None)
+        if elem is None:
+            ET.SubElement(root, "string", {"name": name, "value": val})
 
     lines = ['<?xml version="1.0"?>']
     for child in root:
@@ -458,6 +479,11 @@ def configure_esde(roms_root: Path, esde_home: Path | None = None) -> dict[str, 
     esde_home = esde_home or ESDE_HOME
     settings_path = esde_home / "settings/es_settings.xml"
     existing = settings_path.read_text(encoding="utf-8", errors="replace") if settings_path.is_file() else ""
+    default_theme = (
+        "art-book-next-es-de"
+        if (esde_home / "themes/art-book-next-es-de").is_dir()
+        else "slate-es-de"
+    )
     settings_xml = _update_esde_settings_xml(
         existing,
         strings={
@@ -467,6 +493,7 @@ def configure_esde(roms_root: Path, esde_home: Path | None = None) -> dict[str, 
         bools={
             "ScrapeRatings": "false",
         },
+        default_strings={"Theme": default_theme},
     )
     settings_changed = atomic_write(settings_path, settings_xml)
     psx_changed = _set_gamelist_alt_emulator(esde_home / "gamelists/psx/gamelist.xml", "SwanStation")

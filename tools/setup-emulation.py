@@ -237,6 +237,7 @@ def configure_retroarch(roms_root: Path, cfg_dir: Path | None = None) -> tuple[b
         "video_fullscreen": "true",
         "video_windowed_fullscreen": "true",
         "video_driver": "glcore",
+        "video_shader_enable": "true",
         "aspect_ratio_index": "22",
         "video_force_aspect": "true",
         "menu_driver": "ozone",
@@ -290,13 +291,25 @@ def configure_retroarch(roms_root: Path, cfg_dir: Path | None = None) -> tuple[b
     swan_updates = {
         "swanstation_GPU_Renderer": "OpenGL",
         "swanstation_GPU_ResolutionScale": "4",
+        "swanstation_GPU_TrueColor": "true",
+        "swanstation_GPU_DisableInterlacing": "true",
         "swanstation_GPU_PGXPEnable": "true",
+        "swanstation_GPU_PGXPTextureCorrection": "true",
         "swanstation_GPU_PGXPVertexCache": "true",
         "swanstation_GPU_PGXPColorCorrection": "true",
+        "swanstation_GPU_PGXPCulling": "true",
         "swanstation_BIOS_PatchFastBoot": "false",
     }
+    bios_dir = roms_root / "bios"
+    if (bios_dir / "scph1001.bin").is_file() and not (bios_dir / "scph5501.bin").is_file():
+        swan_updates["swanstation_BIOS_PathNTSCU"] = "scph1001.bin"
     swan_changed = atomic_write(swan_path, merge_key_value_cfg(swan_existing, swan_updates))
-    return ra_changed, swan_changed
+
+    # PS1-only subtle CRT shader preset optimized for upscaled 4x 3D on 1080p/4K TVs
+    shader_preset_path = cfg_dir / "config/SwanStation/SwanStation.slangp"
+    shader_preset = '#reference "/app/share/libretro/shaders/shaders_slang/crt/crt-guest-advanced-hd.slangp"\n'
+    shader_changed = atomic_write(shader_preset_path, shader_preset)
+    return ra_changed, (swan_changed or shader_changed)
 
 
 def merge_ini_sections(existing: str, desired: dict[str, dict[str, str]]) -> str:
@@ -366,9 +379,20 @@ def configure_pcsx2(roms_root: Path, ini_dir: Path | None = None) -> bool:
             "MemoryCards": str(roms_root / "saves/ps2"),
             "SaveStates": str(roms_root / "states/ps2"),
         },
+        "EmuCore": {
+            "EnableWideScreenPatches": "true",
+            "EnableNoInterlacingPatches": "true",
+        },
         "EmuCore/GS": {
             "Renderer": "14",
-            "upscale_multiplier": "3",
+            "upscale_multiplier": "4",
+            "MaxAnisotropy": "16",
+            "PCRTCAntiBlur": "true",
+            "AspectRatio": "16:9",
+            "deinterlace_mode": "0",
+            "CASMode": "1",
+            "CASSharpness": "35",
+            "fxaa": "true",
         },
         "MemoryCards": {
             "Slot1_Enable": "true",

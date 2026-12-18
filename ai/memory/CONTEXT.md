@@ -36,8 +36,10 @@
     (official Linux x64 AppImage with checksum verification, readable default
     theme), **RetroArch** (`org.libretro.RetroArch` with `glcore`, `wayland`
     input, `sdl2` joypad, `pause_nonactive=false`, direct SDL2 Player 1
-    bindings, and `Mesen`, `FCEUmm`, `Snes9x`, and `SwanStation` cores), and
-    **PCSX2** (`net.pcsx2.PCSX2` Vulkan 1080p), creates the clean
+    bindings, `Mesen`/`FCEUmm`/`Snes9x`, and `SwanStation` 4x + PGXP + True
+    Color + `crt-guest-advanced-hd.slangp` PS1 shader), and **PCSX2**
+    (`net.pcsx2.PCSX2` Vulkan 4x 1440p, 16x AF, Anti-Blur, Widescreen &
+    No-Interlacing patches, CAS 35%, FXAA), creates the clean
     ROM/BIOS/save/media folder tree, configures unified `Select`-modifier
     gamepad hotkeys (`Select + Start` exit, `Select + Y` menu, `Select + RB/LB`
     save/load), and registers a single `Emulators` shortcut in Steam Gaming
@@ -61,16 +63,11 @@
 
 ## Pending items
 
-- Complete per-app sign-in, 1080p playback verification, and gamepad navigation
-  checks on the target console across all 12 streaming apps and Kodi add-ons.
-- Test launching NES, SNES, PS1 (including multi-disc `.m3u`), and PS2 games
-  from `Emulators` (ES-DE) in Steam Gaming Mode and verify `Select + Start`
-  exit, `Select + Y` quick menu, and `Select + RB/LB` save/load hotkeys.
-- Decide and apply optional PS1 (`SwanStation` + `crt-guest-advanced` / PGXP
-  tweaks) and PS2 (`PCSX2` 16x AF, Anti-Blur, Widescreen Patches, CAS/FXAA)
-  visual enhancements on the target console.
+- Complete living-room 4K TV validation of NES, SNES, PS1 (`SwanStation` +
+  `crt-guest-advanced-hd`), and PS2 (`PCSX2` 4x Vulkan + Widescreen/Anti-Blur)
+  games, plus per-app streaming sign-in and 1080p playback checks.
 - Backlog: evaluate building a dedicated artwork scraper tool (e.g., ScreenScraper
-  / TheGamesDB) for any titles missing from Libretro Thumbnails.
+  / TheGamesDB) for future consoles/titles.
 - Validate LAN-only SSH key auth and Ethernet-to-Wi-Fi failover on the target
   while retaining local console access.
 - Validate Steam Families / parental controls and real Game Mode schedule
@@ -78,5 +75,6 @@
 
 ## Next action
 
-- Confirm PS1 cover display and visual enhancement preferences (SwanStation and
-  PCSX2) in Steam Gaming Mode on the TV.
+- Connect the console to the living-room 4K TV (with Game Mode enabled on the
+  HDMI input) and run a final end-to-end gamepad test across Steam, streaming,
+  Kodi, and ES-DE.

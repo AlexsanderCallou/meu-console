@@ -62,6 +62,7 @@ esde_dir = fake_home / "ES-DE"
     'custom_opt = "keep"\nswanstation_GPU_Renderer = "Vulkan"\nswanstation_GPU_ResolutionScale = "1"\n',
     encoding="utf-8",
 )
+(ra_dir / "config/SwanStation/SwanStation.slangp").write_text('#reference "/old/shader.slangp"\n', encoding="utf-8")
 
 pcsx2_dir.mkdir(parents=True)
 (pcsx2_dir / "PCSX2.ini").write_text("[CustomSection]\nKeep = yes\n[EmuCore/GS]\nRenderer = 12\n", encoding="utf-8")
@@ -92,6 +93,7 @@ assert f'system_directory = "{ssd / "bios"}"' in ra_text
 assert 'video_fullscreen = "true"' in ra_text
 assert 'video_windowed_fullscreen = "true"' in ra_text
 assert 'video_driver = "glcore"' in ra_text
+assert 'video_shader_enable = "true"' in ra_text
 assert 'aspect_ratio_index = "22"' in ra_text
 assert 'video_force_aspect = "true"' in ra_text
 assert 'input_driver = "wayland"' in ra_text
@@ -125,19 +127,43 @@ swan_text = (ra_dir / "config/SwanStation/SwanStation.opt").read_text(encoding="
 assert 'custom_opt = "keep"' in swan_text
 assert 'swanstation_GPU_Renderer = "OpenGL"' in swan_text
 assert 'swanstation_GPU_ResolutionScale = "4"' in swan_text
+assert 'swanstation_GPU_TrueColor = "true"' in swan_text
+assert 'swanstation_GPU_DisableInterlacing = "true"' in swan_text
+assert 'swanstation_GPU_PGXPEnable = "true"' in swan_text
+assert 'swanstation_GPU_PGXPTextureCorrection = "true"' in swan_text
+assert 'swanstation_GPU_PGXPVertexCache = "true"' in swan_text
+assert 'swanstation_GPU_PGXPColorCorrection = "true"' in swan_text
+assert 'swanstation_GPU_PGXPCulling = "true"' in swan_text
+assert "swanstation_BIOS_PathNTSCU" not in swan_text
+shader_text = (ra_dir / "config/SwanStation/SwanStation.slangp").read_text(encoding="utf-8")
+assert shader_text == '#reference "/app/share/libretro/shaders/shaders_slang/crt/crt-guest-advanced-hd.slangp"\n'
 assert len(list(ra_dir.glob("retroarch.cfg.bak-*"))) == 1
 assert len(list((ra_dir / "config/SwanStation").glob("SwanStation.opt.bak-*"))) == 1
+assert len(list((ra_dir / "config/SwanStation").glob("SwanStation.slangp.bak-*"))) == 1
 
 assert mod.configure_pcsx2(ssd, ini_dir=pcsx2_dir) is True
-ini_text = (pcsx2_dir / "PCSX2.ini").read_text(encoding="utf-8")
-assert "Keep = yes" in ini_text
-assert "Renderer = 14" in ini_text
-assert "SetupWizardIncomplete = false" in ini_text
-assert "ShutdownVM = SDL-0/Back & SDL-0/Start" in ini_text
-assert "OpenPauseMenu = SDL-0/Back & SDL-0/FaceNorth" in ini_text
-assert "SaveStateToSlot = SDL-0/Back & SDL-0/RightShoulder" in ini_text
-assert "LoadStateFromSlot = SDL-0/Back & SDL-0/LeftShoulder" in ini_text
-assert f"Bios = {ssd / 'bios/pcsx2'}" in ini_text
+import configparser
+cp = configparser.ConfigParser(interpolation=None)
+cp.optionxform = str
+cp.read(pcsx2_dir / "PCSX2.ini", encoding="utf-8")
+assert cp.get("CustomSection", "Keep") == "yes"
+assert cp.get("UI", "SetupWizardIncomplete") == "false"
+assert cp.get("Folders", "Bios") == str(ssd / "bios/pcsx2")
+assert cp.get("EmuCore", "EnableWideScreenPatches") == "true"
+assert cp.get("EmuCore", "EnableNoInterlacingPatches") == "true"
+assert cp.get("EmuCore/GS", "Renderer") == "14"
+assert cp.get("EmuCore/GS", "upscale_multiplier") == "4"
+assert cp.get("EmuCore/GS", "MaxAnisotropy") == "16"
+assert cp.get("EmuCore/GS", "PCRTCAntiBlur") == "true"
+assert cp.get("EmuCore/GS", "AspectRatio") == "16:9"
+assert cp.get("EmuCore/GS", "deinterlace_mode") == "0"
+assert cp.get("EmuCore/GS", "CASMode") == "1"
+assert cp.get("EmuCore/GS", "CASSharpness") == "35"
+assert cp.get("EmuCore/GS", "fxaa") == "true"
+assert cp.get("Hotkeys", "ShutdownVM") == "SDL-0/Back & SDL-0/Start"
+assert cp.get("Hotkeys", "OpenPauseMenu") == "SDL-0/Back & SDL-0/FaceNorth"
+assert cp.get("Hotkeys", "SaveStateToSlot") == "SDL-0/Back & SDL-0/RightShoulder"
+assert cp.get("Hotkeys", "LoadStateFromSlot") == "SDL-0/Back & SDL-0/LeftShoulder"
 assert len(list(pcsx2_dir.glob("PCSX2.ini.bak-*"))) == 1
 
 es_res = mod.configure_esde(ssd, esde_home=esde_dir)
@@ -165,6 +191,8 @@ assert mod.configure_esde(ssd, esde_home=esde_dir) == {
     "ps2_alt_emulator": False,
   }
 assert len(list(ra_dir.glob("retroarch.cfg.bak-*"))) == 1
+assert len(list((ra_dir / "config/SwanStation").glob("SwanStation.opt.bak-*"))) == 1
+assert len(list((ra_dir / "config/SwanStation").glob("SwanStation.slangp.bak-*"))) == 1
 assert len(list(pcsx2_dir.glob("PCSX2.ini.bak-*"))) == 1
 assert len(list((esde_dir / "settings").glob("es_settings.xml.bak-*"))) == 1
 assert len(list((esde_dir / "gamelists/psx").glob("gamelist.xml.bak-*"))) == 1
@@ -314,5 +342,42 @@ es3 = base / "es3"
 (es3 / "settings/es_settings.xml").write_text("<?xml version='1.0'?>\n<string name='Theme' value='iconic-es-de' />\n", encoding="utf-8")
 mod.configure_esde(ssd, esde_home=es3)
 assert 'name="Theme" value="iconic-es-de"' in (es3 / "settings/es_settings.xml").read_text(encoding="utf-8")
+PY
+}
+
+@test "setup-emulation.py sets swanstation_BIOS_PathNTSCU only when scph1001.bin exists without scph5501.bin" {
+  python3 - "$REPO/tools/setup-emulation.py" "$BATS_TEST_TMPDIR" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("se", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+base = Path(sys.argv[2])
+
+# Case A: only scph1001.bin exists -> sets scph1001.bin
+ssd_a = base / "ssd_a"
+(ssd_a / "bios").mkdir(parents=True)
+(ssd_a / "bios/scph1001.bin").write_bytes(b"bios")
+ra_a = base / "ra_a"
+mod.configure_retroarch(ssd_a, cfg_dir=ra_a)
+assert 'swanstation_BIOS_PathNTSCU = "scph1001.bin"' in (ra_a / "config/SwanStation/SwanStation.opt").read_text(encoding="utf-8")
+
+# Case B: both scph1001.bin and scph5501.bin exist -> omits override
+ssd_b = base / "ssd_b"
+(ssd_b / "bios").mkdir(parents=True)
+(ssd_b / "bios/scph1001.bin").write_bytes(b"bios")
+(ssd_b / "bios/scph5501.bin").write_bytes(b"bios")
+ra_b = base / "ra_b"
+mod.configure_retroarch(ssd_b, cfg_dir=ra_b)
+assert "swanstation_BIOS_PathNTSCU" not in (ra_b / "config/SwanStation/SwanStation.opt").read_text(encoding="utf-8")
+
+# Case C: neither exists -> omits override
+ssd_c = base / "ssd_c"
+ra_c = base / "ra_c"
+mod.configure_retroarch(ssd_c, cfg_dir=ra_c)
+assert "swanstation_BIOS_PathNTSCU" not in (ra_c / "config/SwanStation/SwanStation.opt").read_text(encoding="utf-8")
 PY
 }

@@ -82,3 +82,9 @@ setup() { setup_isolated; }
   ls "$f".bak-* >/dev/null
   [ "$(cat "$f")" = b ]
 }
+
+@test "write_if_changed reports a failed write even when called as a condition" {
+  local blocked="$BATS_TEST_TMPDIR/file"
+  touch "$blocked"
+  if write_if_changed "$blocked/child" <<<content; then return 1; fi
+}

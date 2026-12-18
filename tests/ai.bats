@@ -5,12 +5,14 @@ SECRETS() { echo "$XDG_CONFIG_HOME/meu-console/secrets.env"; }
 
 @test "install_ai_harness: instala Command Code via npm se ausente" {
   PATH="$(path_without cmd)"
-  install_ai_harness
+  INTERACTIVE=1
+  install_ai_harness <<<"1"
   stub_log_of npm | grep -q "i -g command-code"
   [ "$(recipe_get ai_harness)" = command-code ]
 }
 @test "install_ai_harness: ja instalado = nao reinstala" {
-  install_ai_harness
+  INTERACTIVE=1
+  install_ai_harness <<<"1"
   ! stub_called npm
 }
 @test "install_ai_harness: opcao 'nenhum'" {

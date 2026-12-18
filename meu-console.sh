@@ -2,7 +2,9 @@
 # meu-console.sh — transforma uma Bazzite limpa num console de games + central
 # multimídia operável pelo controle. Família meu-* (open source, forkável).
 #
-# Fase atual: FUNDAÇÃO — base CLI, rede/SSH só-LAN + mDNS, motor de IA, receita.
+# Fundação (base CLI, rede/SSH só-LAN + mDNS, motor de IA, receita) + fase
+# console (hub no Game Mode, mídia/Kodi, perfil infantil, streaming, emulação,
+# loja de apps e executor de IA). Alvo: imagem bazzite-deck-nvidia.
 #
 # Regras da casa: arquivo único, idempotente, sem segredos, prompt-driven
 # (Enter = default, ≤3 opções), backups *.bak-<timestamp>, nunca força reboot.
@@ -24,11 +26,47 @@ DISTROBOX_IMAGE="registry.fedoraproject.org/fedora-toolbox:latest"
 
 AI_HARNESS_PKG="command-code"   # npm i -g command-code  → binário "cmd"
 
+# Catálogo de streaming (forkers editam à vontade). Ordem = ordem no wizard.
+# Cada serviço vira um atalho não-Steam: os com URL abrem como PWA (navegador
+# --app, 1080p/L3); "stremio" é app nativo (Flatpak), por isso sem URL.
+STREAMING_SERVICES=(netflix disneyplus max primevideo globoplay clarotvplus \
+  appletvplus paramountplus plutotv crunchyroll youtube stremio)
+declare -gA STREAMING_URL=(
+  [netflix]="https://www.netflix.com"
+  [disneyplus]="https://www.disneyplus.com"
+  [max]="https://play.max.com"
+  [primevideo]="https://www.primevideo.com"
+  [globoplay]="https://globoplay.globo.com"
+  [clarotvplus]="https://www.clarotvmais.com.br"
+  [appletvplus]="https://tv.apple.com"
+  [paramountplus]="https://www.paramountplus.com"
+  [plutotv]="https://pluto.tv"
+  [crunchyroll]="https://www.crunchyroll.com"
+  [youtube]="https://www.youtube.com"
+)
+declare -gA STREAMING_LABEL=(
+  [netflix]="Netflix" [disneyplus]="Disney+" [max]="Max"
+  [primevideo]="Prime Video" [globoplay]="Globoplay" [clarotvplus]="Claro tv+"
+  [appletvplus]="Apple TV+" [paramountplus]="Paramount+" [plutotv]="Pluto TV"
+  [crunchyroll]="Crunchyroll" [youtube]="YouTube" [stremio]="Stremio"
+)
+# Flatpak app id dos serviços com cliente nativo (sem PWA).
+declare -gA STREAMING_FLATPAK=([stremio]="com.stremio.Stremio")
+
+# Catálogo da loja de apps (opt-in; default = desligado; forkers editam).
+STORE_APPS=(com.brave.Browser com.spotify.Client com.discordapp.Discord)
+declare -gA STORE_LABEL=(
+  [com.brave.Browser]="Brave (browser)"
+  [com.spotify.Client]="Spotify"
+  [com.discordapp.Discord]="Discord"
+)
+
 # ---------------------------------------------------------------------------
 # Caminhos (tudo fora do repo)
 # ---------------------------------------------------------------------------
 MC_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/meu-console"
 MC_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/meu-console"
+MC_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/meu-console"
 # Prefixo p/ arquivos de sistema (testes apontam p/ um diretório temporário).
 MEU_CONSOLE_ROOT="${MEU_CONSOLE_ROOT:-}"
 BREW_BIN="${BREW_BIN:-/home/linuxbrew/.linuxbrew/bin/brew}"
@@ -59,8 +97,8 @@ fi
 
 # ask_yes_no "pergunta" s|n  → rc 0 = sim, 1 = não
 ask_yes_no() {
-  local prompt="$1" def="${2:-s}" ans hint="[S/n]"
-  [[ "$def" == n ]] && hint="[s/N]"
+  local prompt="$1" def="${2:-y}" ans hint="[Y/n]"
+  [[ "$def" == n ]] && hint="[y/N]"
   if [[ "$INTERACTIVE" == 1 ]]; then
     printf '%s %s ' "$prompt" "$hint" >&2
     read -r ans || ans=""
@@ -77,7 +115,7 @@ ask_choice() {
   local prompt="$1" def="$2"; shift 2
   local opts=("$@") i ans
   if (( ${#opts[@]} < 1 || ${#opts[@]} > 3 )); then
-    log_error "ask_choice: 1 a 3 opções (recebeu ${#opts[@]})"
+    log_error "ask_choice: expected 1 to 3 choices (received ${#opts[@]})"
     return 2
   fi
   if [[ "$INTERACTIVE" == 1 ]]; then
@@ -86,12 +124,12 @@ ask_choice() {
       local mark=" "; (( i + 1 == def )) && mark="*"
       printf '  %s %d) %s\n' "$mark" "$((i + 1))" "${opts[i]}" >&2
     done
-    printf 'Escolha [%d]: ' "$def" >&2
+    printf 'Choice [%d]: ' "$def" >&2
     read -r ans || ans=""
   fi
   ans="${ans:-$def}"
   if ! [[ "$ans" =~ ^[0-9]+$ ]] || (( ans < 1 || ans > ${#opts[@]} )); then
-    log_warn "opção inválida '$ans' — usando a padrão ($def)"
+    log_warn "Invalid choice '$ans'. Using default ($def)."
     ans="$def"
   fi
   printf '%s\n' "${opts[ans - 1]}"
@@ -133,20 +171,30 @@ backup_file() {
 # write_if_changed caminho [root] < conteúdo — só escreve se mudou (com backup).
 # Com "root", escreve via as_root (arquivos de sistema).
 write_if_changed() {
-  local f="$1" mode="${2:-}" tmp
-  tmp="$(mktemp)"
-  cat > "$tmp"
-  if [[ -f "$f" ]] && cmp -s "$tmp" "$f"; then rm -f "$tmp"; return 0; fi
-  if [[ "$mode" == root ]]; then
-    [[ -e "$f" ]] && as_root cp -a -- "$f" "$f.bak-$(timestamp)"
-    as_root mkdir -p "$(dirname "$f")"
-    as_root cp -- "$tmp" "$f"
-  else
-    backup_file "$f"
-    mkdir -p "$(dirname "$f")"
-    cp -- "$tmp" "$f"
+  local f="$1" mode="${2:-}" tmp result=0 dir
+  tmp="$(mktemp)" || return 1
+  if ! cat > "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
   fi
-  rm -f "$tmp"
+  if [[ -f "$f" ]] && cmp -s "$tmp" "$f"; then
+    rm -f -- "$tmp"
+    return
+  fi
+
+  dir="$(dirname "$f")"
+  if [[ "$mode" == root ]]; then
+    if [[ -e "$f" ]]; then
+      as_root cp -a -- "$f" "$f.bak-$(timestamp)" || result=$?
+    fi
+    if (( result == 0 )); then
+      as_root mkdir -p "$dir" && as_root cp -- "$tmp" "$f" || result=$?
+    fi
+  else
+    backup_file "$f" && mkdir -p "$dir" && cp -- "$tmp" "$f" || result=$?
+  fi
+  rm -f -- "$tmp"
+  return "$result"
 }
 
 # ---------------------------------------------------------------------------
@@ -165,8 +213,8 @@ is_nvidia_image() { [[ "$(os_release_field VARIANT_ID)" == *nvidia* ]]; }
 
 require_bazzite_or_refuse() {
   if ! is_bazzite; then
-    log_error "Este script só roda na Bazzite (https://bazzite.gg)."
-    log_error "Sistema detectado: $(os_release_field PRETTY_NAME || echo desconhecido). Nada foi alterado."
+    log_error "This script requires Bazzite (https://bazzite.gg)."
+    log_error "Detected system: $(os_release_field PRETTY_NAME || echo unknown)."
     exit 2
   fi
 }
@@ -196,11 +244,11 @@ recipe_is_secret_key() { [[ "$1" =~ _(key|token|password|secret|pass)$ ]]; }
 
 recipe_set() {
   local k="$1" v="$2"
-  if ! [[ "$k" =~ ^[a-z0-9_]+$ ]]; then log_error "receita: chave inválida '$k'"; return 1; fi
+  if ! [[ "$k" =~ ^[a-z0-9_]+$ ]]; then log_error "Recipe: invalid key '$k'"; return 1; fi
   if recipe_is_secret_key "$k"; then
-    log_error "receita: '$k' parece segredo — segredos nunca vão na receita"; return 1
+    log_error "Recipe: sensitive key '$k' is prohibited"; return 1
   fi
-  if [[ "$v" == *$'\n'* ]]; then log_error "receita: valor multilinha em '$k'"; return 1; fi
+  if [[ "$v" == *$'\n'* ]]; then log_error "Recipe: multiline value for '$k'"; return 1; fi
   [[ -v "RECIPE[$k]" ]] || RECIPE_KEYS+=("$k")
   RECIPE[$k]="$v"
 }
@@ -208,12 +256,12 @@ recipe_set() {
 recipe_get() { [[ -v "RECIPE[$1]" ]] && printf '%s\n' "${RECIPE[$1]}"; }
 
 recipe_write() {
-  [[ -n "$RECIPE_PATH" ]] || { log_error "recipe_write sem recipe_init"; return 1; }
+  [[ -n "$RECIPE_PATH" ]] || { log_error "Initialize the recipe before writing it"; return 1; }
   local k
   {
-    echo "# Receita do meu-console — gerada pelo script. Não edite à mão:"
-    echo "# rode ./meu-console.sh de novo e responda as perguntas."
-    echo "# Não contém segredos (chaves ficam em secrets.env, chmod 600)."
+    echo "# Recipe generated by meu-console."
+    echo "# Run ./meu-console.sh again to update your choices."
+    echo "# Store credentials separately in secrets.env (mode 600)."
     for k in "${RECIPE_KEYS[@]}"; do printf '%s=%s\n' "$k" "${RECIPE[$k]}"; done
   } | write_if_changed "$RECIPE_PATH"
 }
@@ -228,17 +276,17 @@ find_brew() {
 }
 
 install_base_cli() {
-  section "Base CLI (programas, sem camada visual)"
+  section "Command-line tools"
   local def=1 method
   [[ "$(recipe_get cli_method)" == distrobox ]] && def=2
-  method="$(ask_choice "Como instalar os programas de linha de comando?" "$def" \
-    "brew (recomendado na Bazzite)" "distrobox (caixa Fedora isolada)")"
+  method="$(ask_choice "How should command-line tools be installed?" "$def" \
+    "brew (recommended on Bazzite)" "distrobox (isolated Fedora container)")"
   method="${method%% *}"
   recipe_set cli_method "$method"
 
   if [[ "$method" == brew ]]; then
     local brew; brew="$(find_brew)" || {
-      log_error "brew não encontrado (a Bazzite traz o Homebrew; tente: ujust install-brew ou reinicie após o 1º boot)."
+      log_error "Homebrew is unavailable. Complete Bazzite's Homebrew setup and try again."
       return 1
     }
     local installed missing=() p
@@ -246,22 +294,22 @@ install_base_cli() {
     for p in "${BASE_CLI_PKGS[@]}"; do
       [[ "$installed" == *" $p "* ]] || missing+=("$p")
     done
-    if (( ${#missing[@]} == 0 )); then log_ok "base CLI já instalada"; return 0; fi
-    log_info "instalando via brew: ${missing[*]}"
+    if (( ${#missing[@]} == 0 )); then log_ok "Command-line tools are already installed."; return 0; fi
+    log_info "Installing with Homebrew: ${missing[*]}"
     "$brew" install "${missing[@]}"
   else
-    have distrobox || { log_error "distrobox não encontrado"; return 1; }
+    have distrobox || { log_error "Distrobox is unavailable."; return 1; }
     if ! distrobox list 2>/dev/null | awk -F'|' '{gsub(/ /,"",$2); print $2}' | grep -qx "$DISTROBOX_NAME"; then
-      log_info "criando a caixa $DISTROBOX_NAME"
+      log_info "Creating container $DISTROBOX_NAME"
       distrobox create --yes --name "$DISTROBOX_NAME" --image "$DISTROBOX_IMAGE"
     fi
     local pkgs=() p
     for p in "${BASE_CLI_PKGS[@]}"; do pkgs+=("${DNF_NAME[$p]:-$p}"); done
-    log_info "instalando na caixa: ${pkgs[*]}"
+    log_info "Installing in the container: ${pkgs[*]}"
     distrobox enter "$DISTROBOX_NAME" -- sudo dnf install -y "${pkgs[@]}"
-    pending "Programas ficam na caixa '$DISTROBOX_NAME': entre com 'distrobox enter $DISTROBOX_NAME'."
+    pending "Access the installed tools with 'distrobox enter $DISTROBOX_NAME'."
   fi
-  log_ok "base CLI pronta"
+  log_ok "Command-line tools are ready."
 }
 
 configure_git_identity() {
@@ -269,11 +317,11 @@ configure_git_identity() {
   local name email
   name="$(git config --global user.name || true)"
   email="$(git config --global user.email || true)"
-  name="$(ask_text "Seu nome para o git" "$name")"
-  email="$(ask_text "Seu e-mail do git (o mesmo da sua conta GitHub)" "$email")"
+  name="$(ask_text "Your Git display name" "$name")"
+  email="$(ask_text "Your Git email address" "$email")"
   if [[ -z "$name" || -z "$email" ]]; then
-    log_warn "git sem nome/e-mail — configure depois com: git config --global user.email ..."
-    pending "Configurar o git: git config --global user.name/user.email"
+    log_warn "The Git name or email is missing."
+    pending "Set the Git identity with git config --global user.name and user.email."
     return 0
   fi
   [[ "$(git config --global user.name || true)" == "$name" ]] || git config --global user.name "$name"
@@ -299,33 +347,33 @@ set_connection_priority() {
   for dev in "$@"; do
     prio=$((100 - 10 * i)); metric=$((100 * (i + 1))); i=$((i + 1))
     con="$(nmcli -g GENERAL.CONNECTION device show "$dev" 2>/dev/null)"
-    if [[ -z "$con" ]]; then log_warn "$dev sem conexão ativa — pulando"; continue; fi
+    if [[ -z "$con" ]]; then log_warn "$dev has no active connection. Skipping."; continue; fi
     cur="$(nmcli -g connection.autoconnect-priority,ipv4.route-metric connection show "$con" 2>/dev/null | tr '\n' ' ')"
     if [[ "$cur" == "$prio $metric " ]]; then
-      log_ok "$dev ($con): prioridade $prio / métrica $metric já aplicadas"; continue
+      log_ok "$dev ($con): priority $prio / metric $metric already set"; continue
     fi
     as_root nmcli connection modify "$con" connection.autoconnect-priority "$prio" \
       ipv4.route-metric "$metric" ipv6.route-metric "$metric"
-    log_ok "$dev ($con): prioridade $prio / métrica $metric"
+    log_ok "$dev ($con): priority $prio / metric $metric"
   done
 }
 
 configure_network() {
-  section "Rede (ordem de preferência / failover)"
+  section "Network priority and failover"
   local devs=() eth=() wifi=() d t _
   while read -r d t _; do
     [[ -z "$d" ]] && continue
     devs+=("$d"); [[ "$t" == ethernet ]] && eth+=("$d") || wifi+=("$d")
   done < <(detect_interfaces)
-  if (( ${#devs[@]} == 0 )); then log_warn "nenhuma interface de rede gerenciada encontrada"; return 0; fi
+  if (( ${#devs[@]} == 0 )); then log_warn "No managed network interfaces were found."; return 0; fi
   log_info "interfaces: ${devs[*]}"
   local choice order=()
-  choice="$(ask_choice "Qual conexão a máquina deve preferir?" 1 \
-    "cabo primeiro, Wi-Fi de reserva" "Wi-Fi primeiro" "não mexer na rede")"
+  choice="$(ask_choice "Which network connection should take priority?" 1 \
+    "Ethernet first, Wi-Fi as backup" "Wi-Fi first" "Keep current settings")"
   case "$choice" in
-    cabo*)  order=("${eth[@]}" "${wifi[@]}") ;;
+    Ethernet*)  order=("${eth[@]}" "${wifi[@]}") ;;
     Wi-Fi*) order=("${wifi[@]}" "${eth[@]}") ;;
-    *) recipe_set net_priority none; log_info "rede mantida como está"; return 0 ;;
+    *) recipe_set net_priority none; log_info "Keeping existing network settings."; return 0 ;;
   esac
   recipe_set net_priority "${order[*]}"
   set_connection_priority "${order[@]}"
@@ -345,45 +393,49 @@ is_private_net() {
 }
 
 enable_ssh_lan() {
-  section "SSH (só rede local)"
-  local net zone rule auth
-  net="$(lan_subnet)"
+  section "SSH on the local network"
+  local net zone rule auth changed=0
+  net="$(lan_subnet)" || return 1
   if [[ -z "$net" ]] || ! is_private_net "$net"; then
-    log_error "sub-rede '${net:-?}' não é de rede local privada — SSH NÃO foi liberado."
+    log_error "Subnet '${net:-?}' is outside private IPv4 ranges. SSH setup skipped."
     return 1
   fi
   recipe_set ssh_lan_subnet "$net"
 
-  if systemctl is-active --quiet sshd; then log_ok "sshd já ativo"
-  else as_root systemctl enable --now sshd; log_ok "sshd habilitado"; fi
-
-  zone="$(firewall-cmd --get-default-zone 2>/dev/null)"
+  zone="$(firewall-cmd --get-default-zone 2>/dev/null)" || return 1
+  [[ -n "$zone" ]] || return 1
   rule="rule family=\"ipv4\" source address=\"$net\" service name=\"ssh\" accept"
   if firewall-cmd --permanent --zone="$zone" --query-service=ssh >/dev/null 2>&1; then
-    log_info "zona $zone liberava SSH para qualquer origem — restringindo à LAN"
-    as_root firewall-cmd --permanent --zone="$zone" --remove-service=ssh
+    log_info "Restricting SSH in zone $zone to the local subnet."
+    as_root firewall-cmd --permanent --zone="$zone" --remove-service=ssh || return 1
+    changed=1
   fi
   if firewall-cmd --permanent --zone="$zone" --query-rich-rule="$rule" >/dev/null 2>&1; then
-    log_ok "firewall: SSH já restrito a $net"
+    log_ok "Firewall: SSH rule for $net already exists."
   else
-    as_root firewall-cmd --permanent --zone="$zone" --add-rich-rule="$rule"
-    as_root firewall-cmd --reload
-    log_ok "firewall: SSH liberado só para $net (zona $zone)"
+    as_root firewall-cmd --permanent --zone="$zone" --add-rich-rule="$rule" || return 1
+    changed=1
+  fi
+  if (( changed )); then
+    as_root firewall-cmd --reload || return 1
+    log_ok "Firewall: applied the local SSH rule for $net in zone $zone."
   fi
 
-  auth="$(ask_choice "Como entrar por SSH?" 1 \
-    "só chave (desliga senha quando houver chave)" "chave ou senha")"
+  auth="$(ask_choice "Which SSH authentication method should be used?" 1 \
+    "Key only (disables password login once a key is present)" "Key or password")"
   local dropin="$MEU_CONSOLE_ROOT/etc/ssh/sshd_config.d/50-meu-console.conf"
-  if [[ "$auth" == só* ]]; then
+  if [[ "$auth" == "Key only"* ]]; then
     recipe_set ssh_auth key
     if [[ -s "$HOME/.ssh/authorized_keys" ]]; then
-      printf '# gerado pelo meu-console\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' \
-        | write_if_changed "$dropin" root
-      as_root systemctl reload sshd 2>/dev/null || true
-      log_ok "SSH só por chave"
+      printf '# Generated by meu-console\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' \
+        | write_if_changed "$dropin" root || return 1
+      if systemctl is-active --quiet sshd; then
+        as_root systemctl reload sshd || return 1
+      fi
+      log_ok "SSH key authentication selected."
     else
-      log_warn "nenhuma chave em ~/.ssh/authorized_keys — senha continua ligada por enquanto."
-      pending "Copie sua chave: ssh-copy-id $(id -un)@$(host_name).local — e rode o script de novo p/ desligar a senha."
+      log_warn "No key was found in ~/.ssh/authorized_keys. Password login settings are unchanged."
+      pending "Copy your key with ssh-copy-id $(id -un)@$(host_name).local and rerun setup to disable password login."
     fi
   else
     recipe_set ssh_auth key+password
@@ -391,104 +443,98 @@ enable_ssh_lan() {
       as_root mv -- "$dropin" "$dropin.bak-$(timestamp)"
       as_root systemctl reload sshd 2>/dev/null || true
     fi
-    log_ok "SSH aceita chave ou senha"
+    log_ok "SSH key or password authentication selected."
+  fi
+
+  if systemctl is-active --quiet sshd; then
+    log_ok "sshd is already active."
+  else
+    as_root systemctl enable --now sshd || return 1
+    log_ok "sshd enabled."
   fi
 }
 
 enable_mdns() {
   local zone
-  if systemctl is-active --quiet avahi-daemon; then log_ok "avahi (mDNS) já ativo"
-  else as_root systemctl enable --now avahi-daemon; log_ok "avahi (mDNS) habilitado"; fi
+  if systemctl is-active --quiet avahi-daemon; then log_ok "Avahi (mDNS) is already active."
+  else as_root systemctl enable --now avahi-daemon; log_ok "Avahi (mDNS) enabled."; fi
   zone="$(firewall-cmd --get-default-zone 2>/dev/null)"
   if ! firewall-cmd --permanent --zone="$zone" --query-service=mdns >/dev/null 2>&1; then
     as_root firewall-cmd --permanent --zone="$zone" --add-service=mdns
     as_root firewall-cmd --reload
   fi
-  log_ok "acesso por nome: $(host_name).local"
+  log_ok "Local hostname: $(host_name).local"
 }
 
 show_ip_mac() {
   local dev ipaddr mac
   dev="$(default_dev)"
-  if [[ -z "$dev" ]]; then echo "Sem rota padrão — sem rede?"; return 0; fi
+  if [[ -z "$dev" ]]; then echo "No default IPv4 route was found."; return 0; fi
   ipaddr="$(ip -4 -o addr show dev "$dev" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)"
   mac="$(ip link show dev "$dev" 2>/dev/null | awk '/link\/ether/{print $2}')"
-  printf '  Nome:  %s.local   (padrão — funciona mesmo se o IP mudar)\n' "$(host_name)"
+  printf '  Host:  %s.local\n' "$(host_name)"
   printf '  IP:    %s   (interface %s, via DHCP)\n' "${ipaddr:-?}" "$dev"
-  printf '  MAC:   %s   (use IP+MAC p/ reserva opcional no roteador)\n' "${mac:-?}"
+  printf '  MAC:   %s   (optional router DHCP reservation)\n' "${mac:-?}"
 }
 
 # ---------------------------------------------------------------------------
-# Etapa 3 — Motor de IA (Command Code, pluggable; chave fora do repo)
+# Etapa 3 — AI assistant (Command Code, pluggable; chave fora do repo)
 # ---------------------------------------------------------------------------
 install_ai_harness() {
-  section "Motor de IA"
+  section "AI assistant"
   local choice
-  choice="$(ask_choice "Instalar o agente de IA (escotilha p/ o que o script não cobre)?" 1 \
-    "Command Code (padrão)" "nenhum agora")"
-  if [[ "$choice" == nenhum* ]]; then recipe_set ai_harness none; log_info "sem agente de IA"; return 0; fi
+  choice="$(ask_choice "Install an AI assistant for apps outside the catalog?" 2 \
+    "Command Code" "Skip for now")"
+  if [[ "$choice" == Skip* ]]; then recipe_set ai_harness none; log_info "Skipping the AI assistant."; return 0; fi
   recipe_set ai_harness command-code
-  if have cmd && cmd --version >/dev/null 2>&1; then log_ok "Command Code já instalado"; return 0; fi
-  have npm || { log_error "npm não encontrado (a base CLI instala 'node' via brew)"; return 1; }
-  log_info "instalando Command Code (npm i -g $AI_HARNESS_PKG)"
+  if have cmd && cmd --version >/dev/null 2>&1; then log_ok "Command Code is already installed."; return 0; fi
+  have npm || { log_error "npm is unavailable. Install Node.js on the host first."; return 1; }
+  log_info "Installing Command Code (npm i -g $AI_HARNESS_PKG)"
   npm i -g "$AI_HARNESS_PKG@latest"
-  log_ok "Command Code instalado (comando: cmd)"
+  log_ok "Command Code installed as 'cmd'."
 }
 
 configure_ai_provider() {
   [[ "$(recipe_get ai_harness)" == none ]] && return 0
   local choice
-  choice="$(ask_choice "Como o agente faz login?" 1 \
-    "conta Command Code (cmd login, no navegador)" "chave de API (fica em secrets.env)" "configurar depois")"
+  choice="$(ask_choice "How should the AI assistant authenticate?" 1 \
+    "Command Code account (cmd login in a browser)" "API key (stored in secrets.env)" "Configure later")"
   case "$choice" in
-    conta*) recipe_set ai_auth login
-            pending "Faça login do agente: cmd login" ;;
-    chave*) recipe_set ai_auth api-key
+    Command*) recipe_set ai_auth login
+            pending "Sign in to the AI assistant with cmd login." ;;
+    API*) recipe_set ai_auth api-key
             store_ai_key ;;
     *)      recipe_set ai_auth later
-            pending "Configure o agente depois: cmd login" ;;
+            pending "Configure the AI assistant later with cmd login." ;;
   esac
 }
 
 # Lê a chave (oculta) e grava em secrets.env (chmod 600). Nunca na receita.
 store_ai_key() {
   local key="" f="$MC_CONFIG_DIR/secrets.env"
-  if [[ -t 0 ]]; then printf 'Cole a chave de API (não aparece na tela): ' >&2; read -rs key; echo >&2
+  if [[ -t 0 ]]; then printf 'Enter the API key (hidden): ' >&2; read -rs key; echo >&2
   else read -r key || true; fi
-  if [[ -z "$key" ]]; then log_warn "nenhuma chave informada — configure depois"; return 0; fi
+  if [[ -z "$key" ]]; then log_warn "No key entered. Configure it later."; return 0; fi
   ( umask 077
     mkdir -p "$MC_CONFIG_DIR"
-    printf '# segredos do meu-console — NÃO versionar\nCOMMAND_CODE_API_KEY=%q\n' "$key" > "$f" )
+    printf '# meu-console credentials. Keep this file out of version control.\nCOMMAND_CODE_API_KEY=%q\n' "$key" > "$f" )
   chmod 600 "$f"
-  log_ok "chave guardada em $f (chmod 600)"
+  log_ok "API key saved in $f (chmod 600)"
 }
 
 write_ai_guardrail() {
   local g="$MC_CONFIG_DIR/ai-guardrail.md"
   mkdir -p "$MC_CONFIG_DIR" "$MC_STATE_DIR"
   write_if_changed "$g" <<EOF
-# Guarda-corpo do agente de IA — meu-console
+# AI approval policy for meu-console
 
-Você é o agente que termina a configuração do console a partir da receita
-($MC_CONFIG_DIR/receita.conf). Regras inegociáveis:
-
-1. **Propor → confirmar.** Antes de qualquer ação sensível (instalar/remover
-   pacote, mexer em serviço, rede, firewall, boot, arquivos fora de \$HOME),
-   descreva o que vai fazer e espere confirmação explícita do usuário.
-2. **Nunca sudo silencioso.** Todo comando com sudo/pkexec/rpm-ostree é proposto
-   e confirmado um a um. Nada de "--yes" escondido.
-3. **Registre tudo** em $MC_STATE_DIR/ai-actions.log: data, comando, resultado.
-4. **Prefira** Flatpak > brew > distrobox > rpm-ostree (layering só em último caso).
-   CLI antes de clicar na tela.
-5. **Sem pirataria.** Nada de baixar ROMs, BIOS protegidas, addons piratas ou
-   burlar DRM. Só jogos Steam, ROMs do próprio usuário e assinaturas dele.
-6. **Sem segredos em arquivo versionável** nem na receita. Credenciais o usuário
-   digita na hora.
-7. **Sem exposição à internet.** Nada de port-forward, túnel ou Cloudflare;
-   SSH fica só na LAN.
-8. **Não reiniciar nem deslogar** por conta própria: avise o que falta aplicar.
+Read the recipe at $MC_CONFIG_DIR/receita.conf. Explain each sensitive
+action and get explicit confirmation before package, service, network,
+firewall, or boot changes. Confirm every sudo, pkexec, or rpm-ostree command individually.
+Log approved actions and outcomes in $MC_STATE_DIR/ai-actions.log without credentials. Respect licenses
+and subscriptions. Do not use pirated content. Keep SSH on the LAN and leave reboots to the user.
 EOF
-  log_ok "guarda-corpo da IA em $g"
+  log_ok "AI approval policy saved in $g"
 }
 
 validate_ai() {
@@ -496,68 +542,560 @@ validate_ai() {
   local f="$MC_CONFIG_DIR/secrets.env" out
   # shellcheck source=/dev/null
   if out="$( set -a; [[ -r "$f" ]] && source "$f"; set +a
-             timeout 90 cmd -p "Responda apenas: ok" --max-turns 1 </dev/null 2>&1 )"; then
-    log_ok "agente respondeu: ${out:0:60}"
+             timeout 90 cmd -p "Reply with only: ok" --max-turns 1 </dev/null 2>&1 )"; then
+    log_ok "AI assistant replied: ${out:0:60}"
   else
-    log_warn "o agente não respondeu (falta login?). Rode: cmd login — e teste com: cmd -p 'oi'"
+    log_warn "The AI assistant did not respond. Check your sign-in with cmd login."
   fi
   return 0
+}
+
+# ---------------------------------------------------------------------------
+# Fase console — hub (atalhos não-Steam + collections, reproduzíveis)
+# ---------------------------------------------------------------------------
+# A fonte da verdade é um manifesto declarativo (reconstrói o hub sem cliques).
+# A injeção real no Steam é best-effort quando a ferramenta existe (máquina real).
+_slug() { local s="${1,,}"; s="${s// /-}"; printf '%s\n' "${s//[^a-z0-9._-]/}"; }
+
+app_launcher_dir() { printf '%s\n' "$MC_DATA_DIR/launchers"; }
+
+# make_app_launcher "Nome" "https://url" → gera o script --app (navegador numa
+# janela dedicada) e imprime o caminho. Idempotente.
+make_app_launcher() {
+  local nome="$1" url="$2" dir f
+  dir="$(app_launcher_dir)"; mkdir -p "$dir"
+  f="$dir/$(_slug "$nome").sh"
+  write_if_changed "$f" <<EOF
+#!/usr/bin/env bash
+# Browser launcher for "$nome", generated by meu-console.
+for b in brave-browser chromium chromium-browser google-chrome-stable; do
+  command -v "\$b" >/dev/null 2>&1 && exec "\$b" --app=$url "\$@"
+done
+command -v flatpak >/dev/null 2>&1 && exec flatpak run com.brave.Browser --app=$url "\$@"
+exec xdg-open $url
+EOF
+  chmod +x "$f"
+  printf '%s\n' "$f"
+}
+
+# ensure_collection "Nome" — registra a collection (idempotente).
+ensure_collection() {
+  local nome="$1" f="$MC_STATE_DIR/collections.list"
+  mkdir -p "$MC_STATE_DIR"; touch "$f"
+  grep -qxF "$nome" "$f" || printf '%s\n' "$nome" >> "$f"
+}
+
+# add_nonsteam_shortcut "Nome" "exec" ["Collection"] — registra no manifesto
+# (fonte da verdade) sem duplicar; injeta no Steam se a ferramenta existir.
+add_nonsteam_shortcut() {
+  local nome="$1" exec_cmd="$2" coll="${3:-}" f="$MC_STATE_DIR/shortcuts.tsv" fresh=0
+  local path_pattern='^/[-a-zA-Z0-9_./ ]+$' desktop
+  if [[ "$exec_cmd" == *.sh && "$exec_cmd" =~ $path_pattern && -x "$exec_cmd" ]]; then
+    desktop="${exec_cmd%.sh}.desktop"
+    printf '[Desktop Entry]\nType=Application\nName=%s\nExec="%s"\nTerminal=false\n' \
+      "$nome" "$exec_cmd" | write_if_changed "$desktop" || return 1
+    exec_cmd="$desktop"
+  fi
+  mkdir -p "$MC_STATE_DIR"; touch "$f"
+  if ! awk -F'\t' -v n="$nome" -v path="$exec_cmd" -v collection="$coll" \
+    '$1 == n && $2 == path && $3 == collection { found = 1 } END { exit !found }' "$f"; then
+    {
+      awk -F'\t' -v n="$nome" '$1 != n' "$f"
+      printf '%s\t%s\t%s\n' "$nome" "$exec_cmd" "$coll"
+    } | write_if_changed "$f" || return 1
+    fresh=1
+  fi
+  [[ -n "$coll" ]] && ensure_collection "$coll"
+  # The Bazzite helper opens Steam and accepts a file path, not a shell command.
+  if (( fresh )) && [[ "$INTERACTIVE" == 1 && -z "${SSH_CONNECTION:-}" &&
+                         -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" &&
+                         "$exec_cmd" =~ $path_pattern && -f "$exec_cmd" ]] &&
+     have steamos-add-to-steam && steamos-add-to-steam "$exec_cmd" >/dev/null 2>&1; then
+    return 0
+  fi
+  pending "Check Steam for $nome. If it is missing, add $exec_cmd in Desktop Mode."
+}
+
+
+add_flatpak_shortcut() {
+  local name="$1" id="$2" collection="$3" dir launcher
+  [[ "$id" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]] || return 1
+  dir="$(app_launcher_dir)"
+  mkdir -p "$dir"
+  launcher="$dir/$id.sh"
+  {
+    printf '#!/usr/bin/env bash\n'
+    printf 'exec flatpak run %q "$@"\n' "$id"
+  } | write_if_changed "$launcher" || return 1
+  chmod +x "$launcher" || return 1
+  add_nonsteam_shortcut "$name" "$launcher" "$collection"
+}
+
+# ---------------------------------------------------------------------------
+# Fase console — mídia (Kodi: biblioteca local offline estilo streaming)
+# ---------------------------------------------------------------------------
+# Instala um app Flatpak só se faltar (idempotente). Só aponta acervo do usuário.
+flatpak_install() {
+  local id="$1"
+  if flatpak list --app --columns=application 2>/dev/null | grep -qx "$id"; then
+    return 0
+  fi
+  flatpak install -y flathub "$id"
+}
+
+# Diretório de userdata do Kodi (Flatpak). Override por KODI_USERDATA (teste/forker).
+kodi_userdata_dir() {
+  printf '%s\n' "${KODI_USERDATA:-$HOME/.var/app/org.xbmc.Kodi/.kodi/userdata}"
+}
+
+install_media_center() {
+  section "Media center"
+  local mc; mc="$(recipe_get media_center || true)"
+  if [[ "$mc" == kodi ]]; then
+    if flatpak_install org.xbmc.Kodi; then
+      log_ok "Kodi Flatpak is available."
+      add_flatpak_shortcut "Kodi" "org.xbmc.Kodi" "Media"
+    else
+      pending "Kodi Flatpak installation failed. Install it before adding a Steam shortcut."
+    fi
+  else
+    log_info "Media center: skipped (media_center=${mc:-unset})."
+  fi
+  # Stremio tem cliente nativo no Linux → app, não PWA.
+  if [[ ",$(recipe_get streaming_services)," == *,stremio,* ]]; then
+    flatpak_install com.stremio.Stremio && \
+      add_flatpak_shortcut "Stremio" "com.stremio.Stremio" "Streaming"
+  fi
+}
+
+# Start a new Kodi sources file without replacing an existing library.
+kodi_create_sources() {
+  local file="$1" name="$2" path="$3"
+  path=${path%/}/
+  path=${path//&/\&amp;}
+  path=${path//</\&lt;}
+  path=${path//>/\&gt;}
+
+  if [[ -e "$file" || -L "$file" ]]; then
+    pending "Kodi: manage '$name' in Kodi. Existing sources were preserved."
+    return 0
+  fi
+
+  ( set -o noclobber; cat > "$file" ) <<EOF
+<sources>
+  <video>
+    <source>
+      <name>$name</name>
+      <path pathversion="1">$path</path>
+      <allowsharing>true</allowsharing>
+    </source>
+  </video>
+</sources>
+EOF
+}
+
+kodi_local_library() {
+  local path="$1" ud
+  ud="$(kodi_userdata_dir)"
+  mkdir -p "$ud"
+  kodi_create_sources "$ud/sources.xml" "My Library" "$path" || return
+  pending "Kodi: open Videos > Files, choose the source, and select Set content to enable metadata scraping."
+  log_info "Requested Kodi video source: $path"
+}
+
+# ---------------------------------------------------------------------------
+# Fase console — emulação (EmuDeck + ROMs no SSD; SEM pirataria)
+# ---------------------------------------------------------------------------
+# Sugere o maior ponto de montagem extra (ex.: o SSD de 480 GB) p/ as ROMs.
+detect_roms_mount() {
+  local m
+  m="$(df -P 2>/dev/null \
+        | awk 'NR>1 && $6 ~ /^\/(mnt|run\/media|media)\// {print $4, $6}' \
+        | sort -rn | head -1 | awk '{print $2}')"
+  printf '%s\n' "${m:-/mnt/roms}"
+}
+
+# Encaminha o EmuDeck (só aponta o acervo do usuário; nada é baixado).
+install_emulation() {
+  section "Emulation"
+  local fe roms; fe="$(recipe_get emulation_frontend || true)"; roms="$(recipe_get roms_path || true)"
+  if [[ "$fe" != emudeck ]]; then
+    log_info "Set up the '${fe:-none}' emulation frontend manually."
+    return 0
+  fi
+  if ! ask_yes_no "Run EmuDeck setup now?" s; then
+    pending "Emulation: run 'ujust setup-emudeck' when ready."
+    return 0
+  fi
+  if have ujust; then
+    ujust setup-emudeck || pending "EmuDeck setup failed. Complete it manually."
+  else
+    pending "ujust is unavailable. Use the official EmuDeck installer at emudeck.com."
+  fi
+  [[ -n "$roms" ]] && pending "EmuDeck: point the ROM library to '$roms'. Provide your own legally obtained ROMs and BIOS files."
+  log_ok "See the EmuDeck setup notes in the report."
+}
+
+# ---------------------------------------------------------------------------
+# Fase console — streaming (12 serviços; PWA ou app nativo → collection)
+# ---------------------------------------------------------------------------
+setup_streaming() {
+  section "Streaming"
+  local csv; csv="$(recipe_get streaming_services || true)"
+  [[ -n "$csv" ]] || { log_info "No streaming services selected."; return 0; }
+  local svcs svc label launcher need_browser=0
+  IFS=',' read -ra svcs <<< "$csv"
+  for svc in "${svcs[@]}"; do
+    [[ -n "$svc" ]] || continue
+    label="${STREAMING_LABEL[$svc]:-$svc}"
+    if [[ -n "${STREAMING_FLATPAK[$svc]:-}" ]]; then
+      flatpak_install "${STREAMING_FLATPAK[$svc]}" && \
+        add_flatpak_shortcut "$label" "${STREAMING_FLATPAK[$svc]}" "Streaming"
+    elif [[ -n "${STREAMING_URL[$svc]:-}" ]]; then
+      launcher="$(make_app_launcher "$label" "${STREAMING_URL[$svc]}")"
+      add_nonsteam_shortcut "$label" "$launcher" "Streaming"
+      need_browser=1
+    else
+      log_warn "Skipping '$svc'. It has no URL or application in the catalog."
+    fi
+  done
+  (( need_browser )) && pending "Streaming: install a compatible browser and verify playback resolution and controller navigation for each service."
+  log_ok "Streaming selections processed: ${#svcs[@]}"
+}
+
+# ---------------------------------------------------------------------------
+# Fase console — loja de apps (catálogo opt-in; o resto vai pra IA)
+# ---------------------------------------------------------------------------
+install_store_apps() {
+  section "App catalog"
+  local csv; csv="$(recipe_get store_apps || true)"
+  [[ -n "$csv" ]] || { log_info "No apps selected from the catalog."; return 0; }
+  local apps app; IFS=',' read -ra apps <<< "$csv"
+  for app in "${apps[@]}"; do
+    _in_list "$app" "${STORE_APPS[@]}" || continue
+    flatpak_install "$app" && \
+      add_flatpak_shortcut "${STORE_LABEL[$app]:-$app}" "$app" "Apps"
+  done
+  log_ok "App selections processed: ${#apps[@]}"
+}
+
+# ---------------------------------------------------------------------------
+# Fase console — perfis / controle parental (modo Kids)
+# ---------------------------------------------------------------------------
+# Segurança = impedimento casual (barra criança pequena). O cadeado real é
+# trancar o modo desktop — ver child_mode_notes(). Gera perfis do Kodi: dono (vê
+# tudo) + Kids (biblioteca limitada + trava por combinação de botões do controle).
+kodi_child_profile() {
+  local kids="$1" child="${2:-Kids}" ud profdir
+  ud="$(kodi_userdata_dir)"
+  profdir="$ud/profiles/$child"
+  if [[ -e "$ud/profiles.xml" || -L "$ud/profiles.xml" ]]; then
+    pending "Kodi: manage '$child' under Settings > Profiles. Existing profiles were preserved."
+    return 0
+  fi
+  mkdir -p "$profdir"
+  kodi_create_sources "$profdir/sources.xml" "Kids' Videos" "$kids" || return
+  ( set -o noclobber; cat > "$ud/profiles.xml" ) <<EOF
+<profiles>
+  <lastloaded>0</lastloaded>
+  <useloginscreen>true</useloginscreen>
+  <autologin></autologin>
+  <nextIdProfile>2</nextIdProfile>
+  <profile>
+    <name>Owner</name>
+    <id>0</id>
+    <directory pathversion="1">special://masterprofile/</directory>
+    <lockmode>0</lockmode>
+    <hasdatabases>true</hasdatabases>
+    <canwritedatabases>true</canwritedatabases>
+    <hassources>true</hassources>
+    <canwritesources>true</canwritesources>
+  </profile>
+  <profile>
+    <name>$child</name>
+    <id>1</id>
+    <directory pathversion="1">profiles/$child/</directory>
+    <!-- lockmode 2 = gamepad: a controller button combination -->
+    <lockmode>2</lockmode>
+    <lockcode>-</lockcode>
+    <hasdatabases>true</hasdatabases>
+    <canwritedatabases>false</canwritedatabases>
+    <hassources>true</hassources>
+    <canwritesources>false</canwritesources>
+    <locksettings>true</locksettings>
+    <lockfiles>true</lockfiles>
+    <lockmusic>true</lockmusic>
+    <lockvideo>false</lockvideo>
+    <lockpictures>true</lockpictures>
+    <lockprograms>true</lockprograms>
+    <lockaddonmanager>true</lockaddonmanager>
+  </profile>
+</profiles>
+EOF
+  pending "Kodi: set the gamepad lock for '$child' under Settings > Profiles."
+  log_ok "Created Kodi profile '$child' with video source '$kids'."
+}
+
+# Passos manuais do gate no nível do Game Mode (não scriptável com confiança).
+child_mode_notes() {
+  pending "Steam parental controls: restrict access to the desktop and verify which shortcuts the child account can launch."
+  pending "Test the Kodi shortcut with the child account in Game Mode."
+}
+
+# Controle de horário do Kids: gera um timer de usuário (systemd) que, fora da
+# janela permitida, encerra o modo Kids. A AÇÃO de encerrar no Game Mode é
+# finalizada na máquina (hook marcado abaixo); o resto é reproduzível pela receita.
+setup_child_schedule() {
+  local start="$1" end="$2"
+  local time_pattern='^([01][0-9]|2[0-3]):[0-5][0-9]$'
+  if ! [[ "$start" =~ $time_pattern && "$end" =~ $time_pattern && "$start" < "$end" ]]; then
+    pending "Child profile: enter a valid same-day time window in HH:MM format."
+    return 0
+  fi
+  local unitdir="$HOME/.config/systemd/user" script="$MC_DATA_DIR/child-enforce.sh"
+  mkdir -p "$unitdir" "$MC_DATA_DIR"
+  write_if_changed "$script" <<EOF
+#!/usr/bin/env bash
+# Child profile schedule check, generated by meu-console. Window: $start–$end.
+start="$start"; end="$end"
+now="\$(date +%H:%M)"
+if [[ "\$now" < "\$start" || "\$now" > "\$end" ]]; then
+  # Game Mode enforcement requires a separately validated integration.
+  echo "[meu-console] Outside the schedule (\$now, allowed $start to $end)." >&2
+fi
+EOF
+  chmod +x "$script"
+  write_if_changed "$unitdir/meu-console-child.service" <<EOF
+[Unit]
+Description=meu-console — child profile schedule check
+
+[Service]
+Type=oneshot
+ExecStart=$script
+EOF
+  write_if_changed "$unitdir/meu-console-child.timer" <<'EOF'
+[Unit]
+Description=meu-console — check child profile schedule
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+  pending "Child profile: the schedule check only reports hours. Time limits in Game Mode require a separate, validated setup."
+  log_info "Created the child profile schedule check ($start to $end)."
+}
+
+# ---------------------------------------------------------------------------
+# Fase console — wizard (captura decisões na receita; não muta o sistema)
+# ---------------------------------------------------------------------------
+wizard_console() {
+  section "Console setup wizard"
+
+  # Emulation — pasta das ROMs (SSD de jogos emulados) + front-end
+  local roms; roms="$(ask_text "ROM library path" \
+    "$(recipe_get roms_path || detect_roms_mount)")"
+  recipe_set roms_path "$roms"
+
+  local emu def_emu=1
+  [[ "$(recipe_get emulation_frontend)" == es-de ]] && def_emu=2
+  emu="$(ask_choice "Emulation frontend" "$def_emu" \
+    "EmuDeck (recommended)" "ES-DE + RetroArch")"
+  case "$emu" in ES-DE*) emu=es-de ;; *) emu=emudeck ;; esac
+  recipe_set emulation_frontend "$emu"
+
+  # Media center (biblioteca local offline, estilo streaming)
+  local mc def_mc=1
+  [[ "$(recipe_get media_center)" == none ]] && def_mc=2
+  mc="$(ask_choice "Media center for your local library" "$def_mc" \
+    "Kodi (recommended)" "None")"
+  case "$mc" in None*) mc=none ;; *) mc=kodi ;; esac
+  recipe_set media_center "$mc"
+
+  # Acervo local (filmes/séries do usuário) → biblioteca offline estilo streaming
+  if [[ "$mc" == kodi ]]; then
+    local lib; lib="$(ask_text "Local movie and TV library path" \
+      "$(recipe_get media_library_path || echo /mnt/media/movies)")"
+    recipe_set media_library_path "$lib"
+  fi
+
+  local svc default first_streaming_default=y chosen=() previous_streaming=()
+  if [[ -v RECIPE[streaming_services] ]]; then
+    first_streaming_default=n
+    IFS=',' read -ra previous_streaming <<< "${RECIPE[streaming_services]}"
+  fi
+  for svc in "${STREAMING_SERVICES[@]}"; do
+    default="$first_streaming_default"
+    if _in_list "$svc" "${previous_streaming[@]}"; then default=y; fi
+    if ask_yes_no "Add streaming service: ${STREAMING_LABEL[$svc]:-$svc}?" "$default"; then
+      chosen+=("$svc")
+    fi
+  done
+  recipe_set streaming_services "$(IFS=,; printf '%s' "${chosen[*]:-}")"
+
+  local app apps=() previous_apps=()
+  IFS=',' read -ra previous_apps <<< "$(recipe_get store_apps || true)"
+  for app in "${STORE_APPS[@]}"; do
+    default=n
+    if _in_list "$app" "${previous_apps[@]}"; then default=y; fi
+    if ask_yes_no "Install catalog app: ${STORE_LABEL[$app]:-$app}?" "$default"; then
+      apps+=("$app")
+    fi
+  done
+  for app in "${previous_apps[@]}"; do
+    if [[ -n "$app" ]] && ! _in_list "$app" "${STORE_APPS[@]}"; then apps+=("$app"); fi
+  done
+  recipe_set store_apps "$(IFS=,; printf '%s' "${apps[*]:-}")"
+
+  default=y
+  if [[ "$(recipe_get child_profile || true)" == no ]]; then default=n; fi
+  if ask_yes_no "Create a child profile?" "$default"; then
+    recipe_set child_profile yes
+    local kids; kids="$(ask_text "Approved video library path for the child profile" \
+      "$(recipe_get child_library_path || echo /mnt/media/kids)")"
+    recipe_set child_library_path "$kids"
+    local ts te
+    ts="$(ask_text "Start time for the child profile (HH:MM)" \
+      "$(recipe_get child_time_start || echo 09:00)")"
+    te="$(ask_text "End time for the child profile (HH:MM)" \
+      "$(recipe_get child_time_end || echo 20:00)")"
+    recipe_set child_time_start "$ts"
+    recipe_set child_time_end "$te"
+  else
+    recipe_set child_profile no
+  fi
+
+  log_ok "Console choices recorded in the recipe."
+}
+
+# ---------------------------------------------------------------------------
+# Fase console — executor de IA (só o que ficou fora do catálogo)
+# ---------------------------------------------------------------------------
+_in_list() {
+  local needle="$1"; shift; local x
+  for x in "$@"; do [[ "$x" == "$needle" ]] && return 0; done
+  return 1
+}
+
+# Lê a receita, acha apps fora do catálogo e aciona o harness
+# propondo→confirmando. Em modo não-interativo NÃO executa nada sensível.
+ai_execute_rest() {
+  section "Apps outside the catalog"
+  local csv extras=() apps app
+  csv="$(recipe_get store_apps || true)"
+  if [[ -n "$csv" ]]; then
+    IFS=',' read -ra apps <<< "$csv"
+    for app in "${apps[@]}"; do
+      [[ -n "$app" ]] || continue
+      _in_list "$app" "${STORE_APPS[@]}" || extras+=("$app")
+    done
+  fi
+  if (( ${#extras[@]} == 0 )); then
+    log_info "No apps selected outside the catalog."
+    return 0
+  fi
+  pending "Review these apps outside the catalog and install each one separately: ${extras[*]}"
 }
 
 # ---------------------------------------------------------------------------
 # Relatório + main
 # ---------------------------------------------------------------------------
 report() {
-  section "Pronto — resumo"
-  echo "Acesso SSH na rede local:"
+  section "Setup summary"
+  echo "Local network information:"
   show_ip_mac
-  echo "  Entrar: ssh $(id -un)@$(host_name).local"
+  echo "  If LAN SSH is configured: ssh $(id -un)@$(host_name).local"
   echo
-  echo "Receita salva em: $RECIPE_PATH"
+  echo "Recipe saved to: $RECIPE_PATH"
   if (( ${#PENDING[@]} )); then
-    echo; echo "Falta você fazer:"
+    echo; echo "Manual steps:"
     local p; for p in "${PENDING[@]}"; do echo "  - $p"; done
   fi
   echo
-  echo "Lembretes: SO e driver (imagem bazzite-nvidia) são manuais; o Home Assistant"
-  echo "roda numa caixa separada (futuro). Nada foi reiniciado — se a rede/SSH não"
-  echo "responder como esperado, reinicie quando for conveniente."
+  if [[ -f "$MC_STATE_DIR/collections.list" ]]; then
+    echo "Requested Steam collections (local manifest):"
+    local c; while IFS= read -r c; do
+      if [[ -n "$c" ]]; then echo "  - $c"; fi
+    done < "$MC_STATE_DIR/collections.list"
+    echo
+  fi
+  echo "Install Bazzite and complete Steam and streaming sign-in separately."
+  echo "Use your own legally obtained ROM and BIOS files."
 }
 
 usage() {
   cat <<'EOF'
-Uso: ./meu-console.sh [--help]
+Usage: ./meu-console.sh [--plan | --apply | --help]
 
-Prepara uma Bazzite limpa como console de sala (fase atual: fundação —
-base CLI, rede/SSH só-LAN + mDNS e agente de IA). Pergunta na hora
-(Enter = padrão) e grava as respostas numa receita em
-~/.config/meu-console/receita.conf. Seguro rodar mais de uma vez.
+  --plan   Review proposed console selections without writing files (default).
+  --apply  Apply changes to the current Bazzite user.
+  --help   Show this help.
 
-  MEU_CONSOLE_INTERACTIVE=0   não pergunta nada; usa os padrões
+MEU_CONSOLE_INTERACTIVE=0 accepts the default options.
+Recipe: ~/.config/meu-console/receita.conf
 EOF
 }
 
 main() {
   set -Eeuo pipefail
-  case "${1:-}" in -h|--help) usage; return 0 ;; esac
+  local mode="${1:---plan}"
+  case "$mode" in
+    -h|--help) usage; return 0 ;;
+    --plan|--apply) ;;
+    *) usage >&2; return 2 ;;
+  esac
 
   require_bazzite_or_refuse
-  is_nvidia_image || log_warn "imagem sem 'nvidia' — para a RTX use bazzite-nvidia (rebase é manual)."
+  is_nvidia_image || log_warn "For supported NVIDIA GPUs and Gaming Mode, use bazzite-deck-nvidia."
+
+  recipe_init ""
+  wizard_console
+  if [[ "$mode" == --plan ]]; then
+    section "Proposed console selections"
+    local key
+    for key in "${RECIPE_KEYS[@]}"; do
+      if ! recipe_is_secret_key "$key"; then printf '%s=%s\n' "$key" "${RECIPE[$key]}"; fi
+    done
+    return 0
+  fi
 
   mkdir -p "$MC_CONFIG_DIR" "$MC_STATE_DIR"
-  recipe_init ""
 
+  # Foundation
   install_base_cli
   configure_git_identity
-  configure_network
-  enable_ssh_lan || pending "SSH não configurado (veja a mensagem acima)."
-  enable_mdns
+  if [[ -z "${SSH_CONNECTION:-}" ]] && ask_yes_no "Configure network priority, LAN SSH, and mDNS on this machine?" n; then
+    configure_network
+    enable_ssh_lan || pending "SSH setup was incomplete. Check the earlier output."
+    enable_mdns
+  else
+    pending "Network, SSH, and mDNS settings were left as configured on this machine."
+  fi
   install_ai_harness
   configure_ai_provider
   write_ai_guardrail
   validate_ai
-  # Próximos planos entram aqui: wizard/console, emulação, mídia, streaming,
-  # loja de apps e executor de IA.
+
+  # Apply the recorded console choices.
+  install_media_center
+  if [[ "$(recipe_get child_profile || true)" == yes && "$(recipe_get media_center || true)" == kodi ]]; then
+    kodi_child_profile "$(recipe_get child_library_path || true)"
+    child_mode_notes
+    local ts te
+    ts="$(recipe_get child_time_start || true)"
+    te="$(recipe_get child_time_end || true)"
+    if [[ -n "$ts" && -n "$te" ]]; then setup_child_schedule "$ts" "$te"; fi
+  fi
+  setup_streaming
+  install_emulation
+  install_store_apps
+  ai_execute_rest
+  if [[ "$(recipe_get media_center || true)" == kodi ]]; then
+    local lib; lib="$(recipe_get media_library_path || true)"
+    if [[ -n "$lib" ]]; then kodi_local_library "$lib"; fi
+  fi
 
   recipe_write
   report

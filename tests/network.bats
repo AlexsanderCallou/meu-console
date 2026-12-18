@@ -85,3 +85,20 @@ setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
   uname() { echo "caixa.dominio.lan"; }
   [ "$(host_name)" = caixa ]
 }
+
+@test "enable_ssh_lan reloads the live firewall when removing a broad SSH service" {
+  export FW_HAS="--query-service=ssh rich-rule"
+  enable_ssh_lan
+  stub_log_of firewall-cmd | grep -q -- '--remove-service=ssh'
+  stub_log_of firewall-cmd | grep -q -- '--reload'
+}
+
+@test "enable_ssh_lan leaves sshd stopped when the firewall rejects the source rule" {
+  as_root() {
+    if [[ "$*" == *--add-rich-rule* ]]; then return 1; fi
+    "$@"
+  }
+  run enable_ssh_lan
+  [ "$status" -ne 0 ]
+  ! stub_called systemctl
+}

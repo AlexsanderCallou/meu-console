@@ -1,0 +1,31 @@
+/* meu-console TV — Sleek Floating Glass Main Menu (Steam build 1797451042+) */
+
+.cTzdmBsj0u8- {
+  background: rgba(14, 20, 29, 0.84) !important;
+  backdrop-filter: blur(18px) saturate(1.2) !important;
+  border-radius: 0 20px 20px 0 !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.09) !important;
+  box-shadow: 12px 0 36px rgba(0, 0, 0, 0.55) !important;
+  padding: 12px 8px !important;
+  overflow: hidden !important;
+}
+
+.kT2EQLNh0vw- {
+  margin: 2px 4px !important;
+}
+
+.K8qCeOKfwRI- {
+  border-radius: 12px !important;
+  transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.K8qCeOKfwRI-.gpfocus {
+  border-radius: 12px !important;
+  transform: translateX(4px) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35) !important;
+}
+
+.C-IzHDNanCc- {
+  border-radius: 6px !important;
+  overflow: hidden !important;
+}

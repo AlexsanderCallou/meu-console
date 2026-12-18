@@ -1,0 +1,19 @@
+{
+  "name": "meu-console TV",
+  "display_name": "meu-console TV (Clean Console UI)",
+  "author": "meu-console",
+  "version": "v1.1",
+  "manifest_version": 9,
+  "inject": {
+    "shared.css": [
+      "SP"
+    ],
+    "mainmenu.css": [
+      "MainMenu"
+    ],
+    "quickaccess.css": [
+      "QuickAccess"
+    ]
+  },
+  "dependencies": {}
+}

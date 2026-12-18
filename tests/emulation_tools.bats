@@ -1,0 +1,237 @@
+#!/usr/bin/env bats
+load helpers
+setup() { setup_isolated; }
+
+@test "setup-emulation.py resolves relative roms-root and creates folder structure without touching user ROM/BIOS files" {
+  python3 - "$REPO/tools/setup-emulation.py" "$BATS_TEST_TMPDIR" <<'PY'
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("se", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+base = Path(sys.argv[2])
+os.chdir(base)
+resolved = mod.prompt_roms_root("./relative-ssd", non_interactive=True)
+assert resolved.is_absolute() and resolved == (base / "relative-ssd").resolve()
+
+# Pre-seed user ROM/BIOS files to verify Requirement 2 (never moved/extracted/renamed)
+(resolved / "roms/psx").mkdir(parents=True, exist_ok=True)
+(resolved / "bios").mkdir(parents=True, exist_ok=True)
+user_arc = resolved / "roms/psx/Custom Game (USA).7z"
+user_bios = resolved / "bios/custom_bios.bin"
+user_arc.write_bytes(b"7z-placeholder")
+user_bios.write_bytes(b"bios-placeholder")
+
+created_first = mod.create_folder_structure(resolved)
+assert len(created_first) >= 13
+for sub in ("roms/nes", "roms/snes", "roms/psx", "roms/ps2", "bios/pcsx2", "saves/ps2", "states/psx", "media"):
+    assert (resolved / sub).is_dir(), f"missing {sub}"
+
+assert user_arc.read_bytes() == b"7z-placeholder"
+assert user_bios.read_bytes() == b"bios-placeholder"
+assert mod.create_folder_structure(resolved) == []
+PY
+}
+
+@test "setup-emulation.py configures RetroArch, PCSX2, and ES-DE (including legacy multi-root gamelist) with backups and idempotency" {
+  python3 - "$REPO/tools/setup-emulation.py" "$BATS_TEST_TMPDIR/ssd" "$BATS_TEST_TMPDIR/home" <<'PY'
+import importlib.util
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("se", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+ssd = Path(sys.argv[2])
+fake_home = Path(sys.argv[3])
+ra_dir = fake_home / "ra"
+pcsx2_dir = fake_home / "pcsx2"
+esde_dir = fake_home / "ES-DE"
+
+# Pre-seed existing user settings across every config file
+(ra_dir / "config/SwanStation").mkdir(parents=True)
+(ra_dir / "retroarch.cfg").write_text('custom_user_key = "keep_me"\nvideo_fullscreen = "false"\n', encoding="utf-8")
+(ra_dir / "config/SwanStation/SwanStation.opt").write_text('custom_opt = "keep"\nswanstation_GPU_ResolutionScale = "1"\n', encoding="utf-8")
+
+pcsx2_dir.mkdir(parents=True)
+(pcsx2_dir / "PCSX2.ini").write_text("[CustomSection]\nKeep = yes\n[EmuCore/GS]\nRenderer = 12\n", encoding="utf-8")
+
+(esde_dir / "settings").mkdir(parents=True)
+(esde_dir / "settings/es_settings.xml").write_text(
+    '<?xml version="1.0"?>\n<string name="Theme" value="linear-es-de" />\n<string name="ROMDirectory" value="/old/roms" />\n',
+    encoding="utf-8",
+)
+# Legacy multi-root gamelist.xml (top-level <alternativeEmulator> sibling of <gameList>)
+(esde_dir / "gamelists/psx").mkdir(parents=True)
+(esde_dir / "gamelists/psx/gamelist.xml").write_text(
+    '<?xml version="1.0"?>\n<alternativeEmulator><label>Beetle PSX</label></alternativeEmulator>\n'
+    '<gameList>\n  <game><path>./Test.cue</path><name>Test</name></game>\n</gameList>\n',
+    encoding="utf-8",
+)
+(esde_dir / "gamelists/ps2").mkdir(parents=True)
+(esde_dir / "gamelists/ps2/gamelist.xml").write_text(
+    '<?xml version="1.0"?>\n<gameList>\n  <game><path>./PS2Game.iso</path><name>PS2Game</name></game>\n</gameList>\n',
+    encoding="utf-8",
+)
+
+# First run: merges cleanly and creates 1 backup per pre-existing file
+assert mod.configure_retroarch(ssd, cfg_dir=ra_dir) == (True, True)
+ra_text = (ra_dir / "retroarch.cfg").read_text(encoding="utf-8")
+assert 'custom_user_key = "keep_me"' in ra_text
+assert f'system_directory = "{ssd / "bios"}"' in ra_text
+assert 'input_quit_gamepad_combo = "4"' in ra_text
+swan_text = (ra_dir / "config/SwanStation/SwanStation.opt").read_text(encoding="utf-8")
+assert 'custom_opt = "keep"' in swan_text
+assert 'swanstation_GPU_ResolutionScale = "4"' in swan_text
+assert len(list(ra_dir.glob("retroarch.cfg.bak-*"))) == 1
+assert len(list((ra_dir / "config/SwanStation").glob("SwanStation.opt.bak-*"))) == 1
+
+assert mod.configure_pcsx2(ssd, ini_dir=pcsx2_dir) is True
+ini_text = (pcsx2_dir / "PCSX2.ini").read_text(encoding="utf-8")
+assert "Keep = yes" in ini_text
+assert "Renderer = 14" in ini_text
+assert "SetupWizardIncomplete = false" in ini_text
+assert f"Bios = {ssd / 'bios/pcsx2'}" in ini_text
+assert len(list(pcsx2_dir.glob("PCSX2.ini.bak-*"))) == 1
+
+es_res = mod.configure_esde(ssd, esde_home=esde_dir)
+assert es_res == {"es_settings": True, "psx_alt_emulator": True, "ps2_alt_emulator": True}
+es_xml = (esde_dir / "settings/es_settings.xml").read_text(encoding="utf-8")
+assert 'name="Theme" value="linear-es-de"' in es_xml
+assert f'name="ROMDirectory" value="{ssd / "roms"}"' in es_xml
+assert f'name="MediaDirectory" value="{ssd / "media"}"' in es_xml
+psx_gl = (esde_dir / "gamelists/psx/gamelist.xml").read_text(encoding="utf-8")
+assert "<label>SwanStation</label>" in psx_gl
+assert "<name>Test</name>" in psx_gl
+ps2_gl = (esde_dir / "gamelists/ps2/gamelist.xml").read_text(encoding="utf-8")
+assert "<label>PCSX2 (Standalone)</label>" in ps2_gl
+assert "<name>PS2Game</name>" in ps2_gl
+assert len(list((esde_dir / "settings").glob("es_settings.xml.bak-*"))) == 1
+assert len(list((esde_dir / "gamelists/psx").glob("gamelist.xml.bak-*"))) == 1
+assert len(list((esde_dir / "gamelists/ps2").glob("gamelist.xml.bak-*"))) == 1
+
+# Second run: strictly idempotent, zero extra backups
+assert mod.configure_retroarch(ssd, cfg_dir=ra_dir) == (False, False)
+assert mod.configure_pcsx2(ssd, ini_dir=pcsx2_dir) is False
+assert mod.configure_esde(ssd, esde_home=esde_dir) == {
+    "es_settings": False,
+    "psx_alt_emulator": False,
+    "ps2_alt_emulator": False,
+  }
+assert len(list(ra_dir.glob("retroarch.cfg.bak-*"))) == 1
+assert len(list(pcsx2_dir.glob("PCSX2.ini.bak-*"))) == 1
+assert len(list((esde_dir / "settings").glob("es_settings.xml.bak-*"))) == 1
+assert len(list((esde_dir / "gamelists/psx").glob("gamelist.xml.bak-*"))) == 1
+assert len(list((esde_dir / "gamelists/ps2").glob("gamelist.xml.bak-*"))) == 1
+
+# Launcher & Steam detection checks
+fake_app = fake_home / "emu/ES-DE.AppImage"
+fake_app.parent.mkdir(parents=True)
+fake_app.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+# Deliberately non-executable to verify extract_esde_icon degrades safely
+desktop = mod.create_steam_launcher(appimage=fake_app, apps_dir=fake_home / "apps")
+launcher = fake_app.parent / "launch-es-de.sh"
+assert desktop.is_file()
+assert os.access(launcher, os.X_OK)
+assert f'Exec="{launcher}"' in desktop.read_text(encoding="utf-8")
+assert "--no-splash" in launcher.read_text(encoding="utf-8")
+subprocess.run(["bash", "-n", str(launcher)], check=True)
+
+fake_userdata = fake_home / "Steam/userdata"
+assert mod.steam_has_esde(userdata=fake_userdata) is False
+(fake_userdata / "12345/config").mkdir(parents=True)
+(fake_userdata / "12345/config/shortcuts.vdf").write_bytes(b"\x00meu-console-es-de.desktop\x00")
+assert mod.steam_has_esde(userdata=fake_userdata) is True
+assert mod.register_in_steam(desktop, userdata=fake_userdata) == "already-registered"
+PY
+}
+
+@test "setup-emulation.py enforces HTTPS and checksum verification for ES-DE AppImage and supports CLI --prepare-only" {
+  python3 - "$REPO/tools/setup-emulation.py" "$BATS_TEST_TMPDIR" <<'PY'
+import hashlib
+import importlib.util
+import io
+import json
+import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("se", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+tmp = Path(sys.argv[2])
+payload = b"#!/bin/sh\necho esde\n"
+good_sha = hashlib.sha256(payload).hexdigest()
+good_md5 = hashlib.md5(payload).hexdigest()
+dest = tmp / "ES-DE.AppImage"
+
+def mock_urlopen(manifest_entry, body=payload):
+    def _open(req, timeout=20):
+        url = req.full_url if hasattr(req, "full_url") else str(req)
+        if "latest_release.json" in url:
+            return io.BytesIO(json.dumps({"stable": {"version": "3.5.0", "packages": [manifest_entry]}}).encode())
+        return io.BytesIO(body)
+    return _open
+
+# 1. Reject missing checksums (fail closed)
+mod.urllib.request.urlopen = mock_urlopen({"name": "LinuxAppImage", "url": "https://packages.es-de.org/es.AppImage"})
+try:
+    mod.ensure_esde_appimage(dest)
+    assert False, "expected RuntimeError on missing checksums"
+except RuntimeError as e:
+    assert "checksum" in str(e).lower()
+
+# 2. Reject non-HTTPS URL
+mod.urllib.request.urlopen = mock_urlopen({"name": "LinuxAppImage", "url": "http://insecure.example/es.AppImage", "sha256": good_sha})
+try:
+    mod.ensure_esde_appimage(dest)
+    assert False, "expected RuntimeError on non-HTTPS URL"
+except RuntimeError as e:
+    assert "https" in str(e).lower()
+
+# 3. Reject checksum mismatch and clean up .part file
+mod.urllib.request.urlopen = mock_urlopen({"name": "LinuxAppImage", "url": "https://packages.es-de.org/es.AppImage", "sha256": "0" * 64})
+try:
+    mod.ensure_esde_appimage(dest)
+    assert False, "expected RuntimeError on sha256 mismatch"
+except RuntimeError as e:
+    assert "sha-256" in str(e).lower()
+assert not dest.with_suffix(".AppImage.part").exists()
+
+# 4. Succeed with valid checksums and reuse existing file on second run without redownloading
+downloads = []
+def counting_open(req, timeout=20):
+    url = req.full_url if hasattr(req, "full_url") else str(req)
+    if "latest_release.json" in url:
+        return io.BytesIO(json.dumps({
+            "stable": {"version": "3.5.0", "packages": [{
+                "name": "LinuxAppImage",
+                "url": "https://packages.es-de.org/es.AppImage",
+                "sha256": good_sha.upper(),
+                "md5": good_md5,
+            }]}
+        }).encode())
+    downloads.append(url)
+    return io.BytesIO(payload)
+
+mod.urllib.request.urlopen = counting_open
+assert mod.ensure_esde_appimage(dest) == "3.5.0"
+assert len(downloads) == 1
+assert mod.ensure_esde_appimage(dest) == "3.5.0"
+assert len(downloads) == 1
+PY
+
+  # CLI end-to-end with --skip-install --prepare-only --non-interactive
+  run python3 "$REPO/tools/setup-emulation.py" --roms-root "$BATS_TEST_TMPDIR/cli-roms" --non-interactive --skip-install --prepare-only
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"steam_status": "skipped-prepare-only"'* ]]
+  stub_log_of flatpak | grep -q "override --user --filesystem=$BATS_TEST_TMPDIR/cli-roms:rw org.libretro.RetroArch"
+  stub_log_of flatpak | grep -q "override --user --filesystem=$BATS_TEST_TMPDIR/cli-roms:rw net.pcsx2.PCSX2"
+}

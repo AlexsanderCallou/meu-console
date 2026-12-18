@@ -32,6 +32,14 @@
   - `tools/setup-kodi-streaming.py`: idempotently installs and enables 22
     legitimate subscription streaming add-ons in Flatpak Kodi (`tv.kodi.Kodi`)
     while preserving existing profiles (`Owner`/`Kids`) and local media sources.
+  - `tools/setup-emulation.py`: idempotently installs and configures **ES-DE**
+    (official Linux x64 AppImage with checksum verification), **RetroArch**
+    (`org.libretro.RetroArch` + `Mesen`, `FCEUmm`, `Snes9x`, and `SwanStation`
+    cores), and **PCSX2** (`net.pcsx2.PCSX2` Vulkan 1080p), creates the clean
+    ROM/BIOS/save/media folder tree, configures unified gamepad hotkeys
+    (`Select + Start` exit, `L3 + R3` menu), and registers a single `Emulators`
+    shortcut in Steam Gaming Mode. Manual/AI-assisted ROM and BIOS placement
+    conventions are documented in `README.md`.
   - `tools/setup-decky-theme.py` + `tools/meu-console-tv-theme/`: deploys the
     self-contained `meu-console TV` v1.1 CSS Loader theme targeting Steam's
     12-character CSS module hashes (Home cleanup preserving Library, full-screen
@@ -52,15 +60,17 @@
 
 - Complete per-app sign-in, 1080p playback verification, and gamepad navigation
   checks on the target console across all 12 streaming apps and Kodi add-ons.
+- Test launching NES, SNES, PS1 (including multi-disc `.m3u`), and PS2 games
+  from `Emulators` (ES-DE) in Steam Gaming Mode and verify `Select + Start`
+  return-to-ES-DE and `L3 + R3` quick menu hotkeys.
+- Backlog: evaluate building a dedicated artwork scraper tool (e.g., ScreenScraper
+  / TheGamesDB) for any titles missing from Libretro Thumbnails.
 - Validate LAN-only SSH key auth and Ethernet-to-Wi-Fi failover on the target
   while retaining local console access.
 - Validate Steam Families / parental controls and real Game Mode schedule
   enforcement (current `child-enforce.sh` only logs outside-window times).
-- Run official GitHub Actions CI (`shellcheck` + `bats`) after pushing the
-  updated `meu-console.sh`, `tests/`, and `tools/setup-power-performance.py`.
 
 ## Next action
 
-- Commit and push the reviewed changes to `meu-console` (and sync updated
-  private research/machine notes to `meu-console-priv`), then verify green CI on
-  GitHub Actions and resume per-app streaming sign-in validation on the console.
+- Verify ES-DE game launch and cover display in Steam Gaming Mode on the TV,
+  then delete the temporary `~/Downloads/rooms` backup once confirmed working.

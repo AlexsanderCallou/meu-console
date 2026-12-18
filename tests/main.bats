@@ -116,15 +116,22 @@ EOF
   cat > "$fake_tools/setup-kodi-streaming.py" <<EOF
 open("$marker", "a").write("kodi\n")
 EOF
+  cat > "$fake_tools/setup-emulation.py" <<EOF
+import sys
+open("$marker", "a").write("emulation:" + " ".join(sys.argv[1:]) + "\n")
+EOF
   cat > "$fake_tools/setup-decky-theme.py" <<EOF
 open("$marker", "a").write("decky\n")
 EOF
   cat > "$fake_tools/setup-power-performance.py" <<EOF
 open("$marker", "a").write("power\n")
 EOF
-  MC_TOOLS_DIR="$fake_tools" INTERACTIVE=1 run_companion_tools <<<$'y\ny\ny\ny\n'
+  recipe_init "$BATS_TEST_TMPDIR/r.conf"
+  recipe_set roms_path "/var/mnt/custom-roms"
+  MC_TOOLS_DIR="$fake_tools" INTERACTIVE=1 run_companion_tools <<<$'y\ny\ny\ny\ny\n'
   grep -qxF "streaming" "$marker"
   grep -qxF "kodi" "$marker"
+  grep -qxF "emulation:--roms-root /var/mnt/custom-roms --non-interactive" "$marker"
   grep -qxF "decky" "$marker"
   grep -qxF "power" "$marker"
 }

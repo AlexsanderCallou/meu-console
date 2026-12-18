@@ -1073,6 +1073,7 @@ run_companion_tools() {
   local entries=(
     "register-steam-streaming.py|Register streaming apps and controller layouts in Steam now?"
     "setup-kodi-streaming.py|Install legitimate subscription streaming add-ons in Kodi now?"
+    "setup-emulation.py|Install and configure ES-DE, RetroArch, and PCSX2 now?"
     "setup-decky-theme.py|Install the meu-console TV theme in Decky CSS Loader now?"
     "setup-power-performance.py|Configure full-performance power settings and ambient screensaver now?"
   )
@@ -1082,7 +1083,15 @@ run_companion_tools() {
     script_path="$tools_dir/$script_name"
     [[ -f "$script_path" ]] || continue
     if ask_yes_no "$prompt" n; then
-      if python3 "$script_path" </dev/null; then
+      local extra_args=()
+      if [[ "$script_name" == "setup-emulation.py" ]]; then
+        local roms_root
+        roms_root="$(recipe_get roms_path || true)"
+        if [[ -n "$roms_root" ]]; then
+          extra_args=(--roms-root "$roms_root" --non-interactive)
+        fi
+      fi
+      if python3 "$script_path" "${extra_args[@]}" </dev/null; then
         log_ok "Completed $script_name."
       else
         pending "Companion script failed: python3 $script_path"

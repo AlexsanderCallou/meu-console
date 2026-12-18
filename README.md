@@ -52,6 +52,12 @@ directly on Bazzite):
 - `tools/setup-kodi-streaming.py` — installs and enables legitimate subscription
   streaming add-ons in Flatpak Kodi (`tv.kodi.Kodi`) without overwriting
   existing profiles or local media sources.
+- `tools/setup-emulation.py` — installs and configures **ES-DE** (official
+  Linux x64 AppImage), **RetroArch** (`org.libretro.RetroArch` + `Mesen`,
+  `FCEUmm`, `Snes9x`, and `SwanStation` cores), and **PCSX2**
+  (`net.pcsx2.PCSX2` with Vulkan + 1080p scaling), prompts for the emulation
+  storage root, creates the folder tree, configures unified controller hotkeys,
+  and registers a single `Emulators` shortcut in Steam Gaming Mode.
 - `tools/setup-decky-theme.py` & `tools/meu-console-tv-theme/` — installs Decky
   CSS Loader and the lightweight `meu-console TV` console UI theme (Home
   cleanup, full-screen Hero art, and rounded glass menus).
@@ -59,6 +65,44 @@ directly on Bazzite):
   throttles in Steam Game Mode and KDE, installs the native 20-minute ambient
   wallpaper screensaver (`meu-console-ambient`) with 2-hour blackout, and
   configures 2-hour display-off in KDE.
+
+## Organizing ROMs and BIOS files (manual or AI-assisted)
+
+`tools/setup-emulation.py` intentionally stops at installing/configuring the
+emulators and creating an empty folder skeleton. Organizing, unpacking, and
+renaming user-owned ROMs and BIOS files is kept outside the script because real
+collections vary widely (nested folders, `.7z`/`.zip`, multi-disc sets, and
+regional BIOS names).
+
+After running `python3 tools/setup-emulation.py`, place your legally obtained
+files into the generated root directory (for example `/var/mnt/roms`):
+
+```text
+<roms-root>/
+├── roms/
+│   ├── nes/     # .nes or .zip (read directly by RetroArch)
+│   ├── snes/    # .sfc, .smc, or .zip (read directly by RetroArch)
+│   ├── psx/     # Extracted images (SwanStation/ES-DE do not play .7z CDs):
+│   │            #   - .chd files directly in roms/psx/
+│   │            #   - Single-disc .cue+.bin inside a "<Game>.cue/" folder
+│   │            #     (so ES-DE shows one entry and hides .bin tracks)
+│   │            #   - Multi-disc sets inside a "<Game>.m3u/" folder with a
+│   │            #     "<Game>.m3u" playlist listing each .cue file in order
+│   └── ps2/     # Extracted .iso or .chd files (PCSX2 does not read .7z)
+├── bios/
+│   ├── scph1001.bin (or scph5501.bin / scph5500.bin / scph5502.bin for PS1)
+│   └── pcsx2/   # PS2 BIOS files (.bin/.NVM/.MEC/.ROM1/.ROM2/.EROM)
+├── saves/       # Persistent memory cards and SRAM (outside the OS disk)
+├── states/      # Save states organized per system
+└── media/       # ES-DE game artwork (covers, screenshots, titlescreens)
+```
+
+Default controller hotkeys configured across RetroArch and PCSX2:
+
+- **`Select + Start`** — exit game and return to ES-DE.
+- **`L3 + R3`** — open emulator Quick Menu / Pause Menu (save/load state, disc
+  control, video options).
+- **`Select + R1` / `Select + L1`** — quick save / quick load state (PCSX2).
 
 ## Validation status
 

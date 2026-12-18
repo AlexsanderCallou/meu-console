@@ -52,8 +52,11 @@
   - `tools/setup-power-performance.py`: disables suspend and power-saving
     throttles in Steam Game Mode (CEF `SteamClient.Settings`) and KDE
     (`powerdevilrc`), installs the native 20-minute ambient wallpaper
-    screensaver (`meu-console-ambient`) with 2-hour blackout, and pairs with
-    `tuned-adm profile throughput-performance-bazzite`.
+    screensaver (`meu-console-ambient`) with 2-hour blackout, pairs with
+    `tuned-adm profile throughput-performance-bazzite`, and supports
+    `sudo python3 tools/setup-power-performance.py --bluetooth` to disable USB
+    Bluetooth autosuspend (`btusb` + `udev`) and BLE privacy rotation
+    (`Privacy=off`, `FastConnectable=true`) for reliable gamepad reconnection.
 - **Launcher decision:** Steam Gaming Mode is the approved primary launcher.
   OpenGamepadUI and a potential Flex Launcher fork remain fallback candidates
   only if Steam fails acceptance testing.

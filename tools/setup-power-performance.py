@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Configure full-performance, no-suspend, 20m ambient wallpaper, and 2h display-off for meu-console."""
+import argparse
 import base64
 from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import urllib.request
 
@@ -216,10 +219,21 @@ def encode_proto_setting(field_num: int, kind: str, value) -> str:
     return base64.b64encode(raw).decode("ascii")
 
 
-def atomic_write(path: Path, content: str, mode: int = 0o644) -> bool:
+def _backup_file(path: Path) -> None:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    bak = path.with_name(f"{path.name}.bak-{stamp}")
+    if bak.exists():
+        bak = path.with_name(f"{path.name}.bak-{stamp}-{os.getpid()}")
+    shutil.copy2(path, bak)
+
+
+def atomic_write(path: Path, content: str, mode: int = 0o644, backup: bool = False) -> bool:
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and path.read_text(encoding="utf-8", errors="replace") == content:
-        return False
+    if path.exists():
+        if path.read_text(encoding="utf-8", errors="replace") == content:
+            return False
+        if backup:
+            _backup_file(path)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as tmp:
         tmp.write(content)
         tmp_path = Path(tmp.name)
@@ -266,11 +280,7 @@ def configure_kde_powerdevil() -> bool:
     if not pending_writes:
         return False
     if POWERDEVILRC.is_file():
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        backup = POWERDEVILRC.with_name(f"{POWERDEVILRC.name}.bak-{stamp}")
-        if backup.exists():
-            backup = POWERDEVILRC.with_name(f"{POWERDEVILRC.name}.bak-{stamp}-{os.getpid()}")
-        shutil.copy2(POWERDEVILRC, backup)
+        _backup_file(POWERDEVILRC)
     for groups, key, val in pending_writes:
         cmd = ["kwriteconfig6", "--file", str(POWERDEVILRC)]
         for g in groups:
@@ -397,7 +407,133 @@ def configure_steam_gamemode() -> dict:
     return json.loads(raw) if raw else {"applied": False, "reason": "empty CEF response"}
 
 
-def main() -> int:
+def _merge_bluez_conf(existing: str, desired: dict[str, dict[str, str]]) -> str:
+    sections: dict[str, list[str]] = {}
+    order: list[str] = []
+    cur = ""
+    for line in (existing.splitlines() if existing else []):
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            cur = s[1:-1]
+            if cur not in sections:
+                sections[cur] = []
+                order.append(cur)
+        else:
+            if cur not in sections:
+                sections[cur] = []
+                order.append(cur)
+            sections[cur].append(line)
+
+    for sec, kv in desired.items():
+        if sec not in sections:
+            sections[sec] = []
+            order.append(sec)
+        seen: set[str] = set()
+        new_lines: list[str] = []
+        for line in sections[sec]:
+            m = re.match(r"^\s*([A-Za-z0-9_]+)\s*=", line)
+            if m and m.group(1) in kv:
+                k = m.group(1)
+                if k in seen:
+                    continue
+                new_lines.append(f"{k}={kv[k]}")
+                seen.add(k)
+            else:
+                new_lines.append(line)
+        for k, v in kv.items():
+            if k not in seen:
+                new_lines.append(f"{k}={v}")
+        sections[sec] = new_lines
+
+    out: list[str] = []
+    for sec in order:
+        if sec:
+            out.append(f"[{sec}]")
+        out.extend(sections[sec])
+    return "\n".join(out).rstrip() + "\n"
+
+
+def configure_bluetooth_always_on(
+    etc_root: Path | None = None,
+    reload_services: bool = True,
+) -> dict:
+    etc = etc_root or Path("/etc")
+    bt_conf = etc / "bluetooth/main.conf"
+    existing = bt_conf.read_text(encoding="utf-8", errors="replace") if bt_conf.is_file() else ""
+    desired = {
+        "General": {
+            "Privacy": "off",
+            "FastConnectable": "true",
+        },
+        "Policy": {
+            "AutoEnable": "true",
+            "ReconnectAttempts": "7",
+            "ReconnectIntervals": "1,2,4,8,16,32,64",
+        },
+    }
+    bluez_updated = atomic_write(bt_conf, _merge_bluez_conf(existing, desired), mode=0o644, backup=True)
+    modprobe_updated = atomic_write(
+        etc / "modprobe.d/99-meu-console-bt.conf",
+        "options btusb enable_autosuspend=n\n",
+        mode=0o644,
+        backup=True,
+    )
+    udev_updated = atomic_write(
+        etc / "udev/rules.d/99-meu-console-bt-nosuspend.rules",
+        'ACTION=="add", SUBSYSTEM=="usb", ATTR{bDeviceClass}=="e0", TEST=="power/control", ATTR{power/control}="on"\n',
+        mode=0o644,
+        backup=True,
+    )
+
+    usb_woken: list[str] = []
+    if reload_services:
+        usb_root = Path("/sys/bus/usb/devices")
+        if usb_root.is_dir():
+            for dev in sorted(usb_root.iterdir()):
+                cls = dev / "bDeviceClass"
+                ctrl = dev / "power/control"
+                try:
+                    if cls.is_file() and cls.read_text(encoding="utf-8").strip() == "e0" and ctrl.is_file():
+                        if ctrl.read_text(encoding="utf-8").strip() != "on":
+                            ctrl.write_text("on\n", encoding="utf-8")
+                            usb_woken.append(dev.name)
+                except OSError:
+                    continue
+        if udev_updated and shutil.which("udevadm"):
+            subprocess.run(["udevadm", "control", "--reload-rules"], check=False)
+        if bluez_updated and shutil.which("systemctl"):
+            subprocess.run(["systemctl", "restart", "bluetooth"], check=False)
+
+    return {
+        "bluez_updated": bluez_updated,
+        "modprobe_updated": modprobe_updated,
+        "udev_updated": udev_updated,
+        "usb_bt_woken": usb_woken,
+    }
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        description="Configure full-performance power settings, ambient screensaver, and optional Bluetooth keepalive."
+    )
+    p.add_argument(
+        "--bluetooth",
+        action="store_true",
+        help="Configure only system-wide /etc Bluetooth keepalive settings (disable USB autosuspend and BLE address rotation; requires sudo/root).",
+    )
+    return p.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if args.bluetooth:
+        if os.geteuid() != 0:
+            print("Error: --bluetooth modifies /etc and requires root (run with sudo).", file=sys.stderr, flush=True)
+            return 1
+        bt_res = configure_bluetooth_always_on()
+        print(json.dumps({"bluetooth_always_on": bt_res}, indent=2), flush=True)
+        return 0
+
     ss_changed = install_ambient_screensaver()
     kde_ok = configure_kde_powerdevil()
     steam_res = configure_steam_gamemode()

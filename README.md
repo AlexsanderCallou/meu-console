@@ -66,7 +66,10 @@ directly on Bazzite):
 - `tools/setup-power-performance.py` — disables suspend and power-saving
   throttles in Steam Game Mode and KDE, installs the native 20-minute ambient
   wallpaper screensaver (`meu-console-ambient`) with 2-hour blackout, and
-  configures 2-hour display-off in KDE.
+  configures 2-hour display-off in KDE. Also supports `--bluetooth` (run with
+  `sudo`) to disable Bluetooth USB autosuspend (`btusb` + `udev`) and BLE
+  address rotation (`Privacy=off`, `FastConnectable=true`) so wireless gamepads
+  reconnect reliably after long idle periods.
 
 ## Organizing ROMs and BIOS files (manual or AI-assisted)
 

@@ -88,6 +88,9 @@ assert 'custom_user_key = "keep_me"' in ra_text
 assert f'system_directory = "{ssd / "bios"}"' in ra_text
 assert 'input_joypad_driver = "sdl2"' in ra_text
 assert 'joypad_autoconfig_dir = "/app/share/libretro/autoconfig"' in ra_text
+assert 'input_player1_b_btn = "0"' in ra_text
+assert 'input_player1_start_btn = "6"' in ra_text
+assert 'input_player1_analog_dpad_mode = "1"' in ra_text
 assert 'input_quit_gamepad_combo = "4"' in ra_text
 swan_text = (ra_dir / "config/SwanStation/SwanStation.opt").read_text(encoding="utf-8")
 assert 'custom_opt = "keep"' in swan_text

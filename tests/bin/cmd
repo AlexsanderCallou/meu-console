@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stub do Command Code. CMD_FAIL=1 simula falha.
+# Stub for Command Code CLI. Set CMD_FAIL=1 to simulate failure.
 # shellcheck source=/dev/null
 . "$(dirname "$0")/_log.sh"
 stub_log cmd "$*"

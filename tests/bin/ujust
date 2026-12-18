@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stub do ujust (receitas do Bazzite).
+# Stub for ujust (Bazzite recipes).
 # shellcheck source=/dev/null
 . "$(dirname "$0")/_log.sh"
 stub_log ujust "$*"

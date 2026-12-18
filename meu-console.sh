@@ -1,40 +1,41 @@
 #!/usr/bin/env bash
-# meu-console.sh — transforma uma Bazzite limpa num console de games + central
-# multimídia operável pelo controle. Família meu-* (open source, forkável).
+# meu-console.sh — turn a clean Bazzite install into a controller-first gaming
+# console and living-room media hub. Part of the open-source meu-* family.
 #
-# Fundação (base CLI, rede/SSH só-LAN + mDNS, motor de IA, receita) + fase
-# console (hub no Game Mode, mídia/Kodi, perfil infantil, streaming, emulação,
-# loja de apps e executor de IA). Alvo: imagem bazzite-deck-nvidia.
+# Foundation (base CLI, LAN-only SSH + mDNS, optional AI assistant, recipe) +
+# console phase (Game Mode hub, Kodi local library, child profile, streaming,
+# emulation, app catalog, and optional companion tools). Target: bazzite-deck-nvidia.
 #
-# Regras da casa: arquivo único, idempotente, sem segredos, prompt-driven
-# (Enter = default, ≤3 opções), backups *.bak-<timestamp>, nunca força reboot.
+# Conventions: single entry point, idempotent, no secrets, prompt-driven
+# (Enter = default, <=3 choices), *.bak-<timestamp> backups, never forces reboot.
 #
-# Uso: ./meu-console.sh [--help]
-#   MEU_CONSOLE_INTERACTIVE=0  roda sem perguntar (usa os defaults)
+# Usage: ./meu-console.sh [--plan | --apply | --help]
+#   MEU_CONSOLE_INTERACTIVE=0  run non-interactively using defaults
 
 # ---------------------------------------------------------------------------
-# Personalize aqui (forkers: editem à vontade)
+# Customizable catalog (forkers: edit freely)
 # ---------------------------------------------------------------------------
 
-# Programas da base CLI (perfil "server" do meu-terminal: só ferramentas, sem
-# camada visual). Nomes do Homebrew; o mapa abaixo traduz p/ dnf (distrobox).
+# Base CLI tools (headless/server profile: utilities only, no terminal theme).
+# Homebrew formula names; DNF_NAME maps differences for Distrobox.
 BASE_CLI_PKGS=(git jq fd ripgrep bat tmux neovim node)
 declare -gA DNF_NAME=([fd]=fd-find [node]=nodejs)
 
 DISTROBOX_NAME="meu-console-cli"
 DISTROBOX_IMAGE="registry.fedoraproject.org/fedora-toolbox:latest"
 
-AI_HARNESS_PKG="command-code"   # npm i -g command-code  → binário "cmd"
+AI_HARNESS_PKG="command-code"   # npm i -g command-code -> binary "cmd"
+KODI_FLATPAK_ID="tv.kodi.Kodi"
 
-# Catálogo de streaming (forkers editam à vontade). Ordem = ordem no wizard.
-# Cada serviço vira um atalho não-Steam: os com URL abrem como PWA (navegador
-# --app, 1080p/L3); "stremio" é app nativo (Flatpak), por isso sem URL.
+# Streaming catalog (forkers: edit freely). Order matches the wizard order.
+# Services with STREAMING_FLATPAK install as native Flathub apps; services with
+# STREAMING_URL generate isolated fullscreen browser launchers (1080p/L3).
 STREAMING_SERVICES=(netflix disneyplus max primevideo globoplay clarotvplus \
   appletvplus paramountplus plutotv crunchyroll youtube stremio)
 declare -gA STREAMING_URL=(
   [netflix]="https://www.netflix.com"
   [disneyplus]="https://www.disneyplus.com"
-  [max]="https://play.max.com"
+  [max]="https://www.hbomax.com/br/pt"
   [primevideo]="https://www.primevideo.com"
   [globoplay]="https://globoplay.globo.com"
   [clarotvplus]="https://www.clarotvmais.com.br"
@@ -42,34 +43,38 @@ declare -gA STREAMING_URL=(
   [paramountplus]="https://www.paramountplus.com"
   [plutotv]="https://pluto.tv"
   [crunchyroll]="https://www.crunchyroll.com"
-  [youtube]="https://www.youtube.com"
 )
 declare -gA STREAMING_LABEL=(
-  [netflix]="Netflix" [disneyplus]="Disney+" [max]="Max"
+  [netflix]="Netflix" [disneyplus]="Disney+" [max]="HBO Max"
   [primevideo]="Prime Video" [globoplay]="Globoplay" [clarotvplus]="Claro tv+"
   [appletvplus]="Apple TV+" [paramountplus]="Paramount+" [plutotv]="Pluto TV"
   [crunchyroll]="Crunchyroll" [youtube]="YouTube" [stremio]="Stremio"
 )
-# Flatpak app id dos serviços com cliente nativo (sem PWA).
-declare -gA STREAMING_FLATPAK=([stremio]="com.stremio.Stremio")
+# Flathub Flatpak IDs for services with a native Linux client.
+declare -gA STREAMING_FLATPAK=(
+  [youtube]="rocks.shy.VacuumTube"
+  [stremio]="com.stremio.Stremio"
+)
 
-# Catálogo da loja de apps (opt-in; default = desligado; forkers editam).
-STORE_APPS=(com.brave.Browser com.spotify.Client com.discordapp.Discord)
+# Opt-in app catalog (default = off; forkers: edit freely).
+STORE_APPS=(com.google.Chrome com.brave.Browser com.spotify.Client com.discordapp.Discord)
 declare -gA STORE_LABEL=(
+  [com.google.Chrome]="Google Chrome (browser)"
   [com.brave.Browser]="Brave (browser)"
   [com.spotify.Client]="Spotify"
   [com.discordapp.Discord]="Discord"
 )
 
 # ---------------------------------------------------------------------------
-# Caminhos (tudo fora do repo)
+# Paths (always outside the repository)
 # ---------------------------------------------------------------------------
 MC_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/meu-console"
 MC_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/meu-console"
 MC_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/meu-console"
-# Prefixo p/ arquivos de sistema (testes apontam p/ um diretório temporário).
+# Optional root prefix for system files (tests point this to a temp directory).
 MEU_CONSOLE_ROOT="${MEU_CONSOLE_ROOT:-}"
 BREW_BIN="${BREW_BIN:-/home/linuxbrew/.linuxbrew/bin/brew}"
+MC_TOOLS_DIR="${MC_TOOLS_DIR:-}"
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -80,12 +85,12 @@ log_warn()  { printf '\033[1;33m[meu-console] !\033[0m %s\n' "$*" >&2; }
 log_error() { printf '\033[1;31m[meu-console] ✗\033[0m %s\n' "$*" >&2; }
 section()   { printf '\n\033[1m== %s ==\033[0m\n' "$*" >&2; }
 
-# Pendências mostradas no relatório final.
+# Pending manual steps shown in the final report.
 PENDING=()
 pending() { PENDING+=("$*"); }
 
 # ---------------------------------------------------------------------------
-# Motor de perguntas
+# Prompt helpers
 # ---------------------------------------------------------------------------
 if [[ -n "${MEU_CONSOLE_INTERACTIVE:-}" ]]; then
   INTERACTIVE="$MEU_CONSOLE_INTERACTIVE"
@@ -95,7 +100,7 @@ else
   INTERACTIVE=0
 fi
 
-# ask_yes_no "pergunta" s|n  → rc 0 = sim, 1 = não
+# ask_yes_no "prompt" y|n -> exit 0 for yes, 1 for no
 ask_yes_no() {
   local prompt="$1" def="${2:-y}" ans hint="[Y/n]"
   [[ "$def" == n ]] && hint="[y/N]"
@@ -110,7 +115,7 @@ ask_yes_no() {
   esac
 }
 
-# ask_choice "pergunta" <índice-default> op1 [op2 [op3]]  → imprime a opção
+# ask_choice "prompt" <default-index> opt1 [opt2 [opt3]] -> prints selected option
 ask_choice() {
   local prompt="$1" def="$2"; shift 2
   local opts=("$@") i ans
@@ -135,7 +140,7 @@ ask_choice() {
   printf '%s\n' "${opts[ans - 1]}"
 }
 
-# ask_text "pergunta" "default"  → imprime a resposta
+# ask_text "prompt" "default" -> prints answer
 ask_text() {
   local prompt="$1" def="${2:-}" ans=""
   if [[ "$INTERACTIVE" == 1 ]]; then
@@ -147,10 +152,10 @@ ask_text() {
 }
 
 # ---------------------------------------------------------------------------
-# Utilitários
+# Utilities
 # ---------------------------------------------------------------------------
 have() { command -v "$1" >/dev/null 2>&1; }
-# Nome curto: o Avahi publica só até o 1º ponto (<nome>.local).
+# Short hostname: Avahi publishes only up to the first dot (<name>.local).
 host_name() { local n; n="$(uname -n)"; printf '%s\n' "${n%%.*}"; }
 
 as_root() {
@@ -159,7 +164,7 @@ as_root() {
 
 timestamp() { date +%Y%m%d-%H%M%S; }
 
-# backup_file caminho — copia p/ caminho.bak-<timestamp> se existir.
+# backup_file path — copies to path.bak-<timestamp> when the file exists.
 backup_file() {
   local f="$1" b
   [[ -e "$f" ]] || return 0
@@ -168,8 +173,8 @@ backup_file() {
   cp -a -- "$f" "$b"
 }
 
-# write_if_changed caminho [root] < conteúdo — só escreve se mudou (com backup).
-# Com "root", escreve via as_root (arquivos de sistema).
+# write_if_changed path [root] < content — writes only on change (with backup).
+# With "root", writes through as_root (system files).
 write_if_changed() {
   local f="$1" mode="${2:-}" tmp result=0 dir
   tmp="$(mktemp)" || return 1
@@ -185,20 +190,32 @@ write_if_changed() {
   dir="$(dirname "$f")"
   if [[ "$mode" == root ]]; then
     if [[ -e "$f" ]]; then
-      as_root cp -a -- "$f" "$f.bak-$(timestamp)" || result=$?
+      if as_root cp -a -- "$f" "$f.bak-$(timestamp)"; then
+        :
+      else
+        result=$?
+      fi
     fi
     if (( result == 0 )); then
-      as_root mkdir -p "$dir" && as_root cp -- "$tmp" "$f" || result=$?
+      if as_root mkdir -p "$dir" && as_root cp -- "$tmp" "$f"; then
+        :
+      else
+        result=$?
+      fi
     fi
   else
-    backup_file "$f" && mkdir -p "$dir" && cp -- "$tmp" "$f" || result=$?
+    if backup_file "$f" && mkdir -p "$dir" && cp -- "$tmp" "$f"; then
+      :
+    else
+      result=$?
+    fi
   fi
   rm -f -- "$tmp"
   return "$result"
 }
 
 # ---------------------------------------------------------------------------
-# Guarda-Bazzite
+# Bazzite guard
 # ---------------------------------------------------------------------------
 os_release_field() {
   local key="$1" file="${OS_RELEASE:-/etc/os-release}" line
@@ -220,7 +237,7 @@ require_bazzite_or_refuse() {
 }
 
 # ---------------------------------------------------------------------------
-# Receita (chave=valor; nunca segredos; lida sem executar código)
+# Recipe (key=value; never stores secrets; parsed without code execution)
 # ---------------------------------------------------------------------------
 declare -gA RECIPE=()
 RECIPE_KEYS=()
@@ -267,7 +284,7 @@ recipe_write() {
 }
 
 # ---------------------------------------------------------------------------
-# Etapa 1 — Base CLI
+# Stage 1 — Base CLI
 # ---------------------------------------------------------------------------
 find_brew() {
   if have brew; then command -v brew
@@ -330,10 +347,10 @@ configure_git_identity() {
 }
 
 # ---------------------------------------------------------------------------
-# Etapa 2 — Rede (prioridade/failover) + SSH só-LAN + mDNS
+# Stage 2 — Network (priority/failover) + LAN-only SSH + mDNS
 # ---------------------------------------------------------------------------
 
-# Imprime "dispositivo tipo estado" de cabos e Wi-Fi (cabos primeiro).
+# Print "device type state" for Ethernet and Wi-Fi interfaces (Ethernet first).
 detect_interfaces() {
   local out
   out="$(nmcli -t -f DEVICE,TYPE,STATE device status 2>/dev/null)" || return 1
@@ -341,7 +358,7 @@ detect_interfaces() {
   awk -F: '$2=="wifi"{print $1, $2, $3}' <<<"$out"
 }
 
-# set_connection_priority dev1 [dev2 ...] — o 1º é o preferido.
+# set_connection_priority dev1 [dev2 ...] — first device has highest priority.
 set_connection_priority() {
   local i=0 dev con prio metric cur
   for dev in "$@"; do
@@ -363,7 +380,8 @@ configure_network() {
   local devs=() eth=() wifi=() d t _
   while read -r d t _; do
     [[ -z "$d" ]] && continue
-    devs+=("$d"); [[ "$t" == ethernet ]] && eth+=("$d") || wifi+=("$d")
+    devs+=("$d")
+    if [[ "$t" == ethernet ]]; then eth+=("$d"); else wifi+=("$d"); fi
   done < <(detect_interfaces)
   if (( ${#devs[@]} == 0 )); then log_warn "No managed network interfaces were found."; return 0; fi
   log_info "interfaces: ${devs[*]}"
@@ -379,10 +397,10 @@ configure_network() {
   set_connection_priority "${order[@]}"
 }
 
-# Dispositivo da rota padrão.
+# Default IPv4 route device.
 default_dev() { ip -4 route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}'; }
 
-# Sub-rede da LAN (ex.: 192.168.1.0/24) do dispositivo da rota padrão.
+# LAN subnet (e.g. 192.168.1.0/24) for the default route device.
 lan_subnet() {
   local dev; dev="$(default_dev)"; [[ -n "$dev" ]] || return 1
   ip -4 route show dev "$dev" proto kernel scope link 2>/dev/null | awk 'NR==1{print $1}'
@@ -478,7 +496,7 @@ show_ip_mac() {
 }
 
 # ---------------------------------------------------------------------------
-# Etapa 3 — AI assistant (Command Code, pluggable; chave fora do repo)
+# Stage 3 — AI assistant (Command Code, pluggable; credentials outside repo)
 # ---------------------------------------------------------------------------
 install_ai_harness() {
   section "AI assistant"
@@ -509,7 +527,7 @@ configure_ai_provider() {
   esac
 }
 
-# Lê a chave (oculta) e grava em secrets.env (chmod 600). Nunca na receita.
+# Read API key (hidden when interactive) and write to secrets.env (mode 600).
 store_ai_key() {
   local key="" f="$MC_CONFIG_DIR/secrets.env"
   if [[ -t 0 ]]; then printf 'Enter the API key (hidden): ' >&2; read -rs key; echo >&2
@@ -551,57 +569,84 @@ validate_ai() {
 }
 
 # ---------------------------------------------------------------------------
-# Fase console — hub (atalhos não-Steam + collections, reproduzíveis)
+# Console phase — hub (reproducible non-Steam shortcuts + collections)
 # ---------------------------------------------------------------------------
-# A fonte da verdade é um manifesto declarativo (reconstrói o hub sem cliques).
-# A injeção real no Steam é best-effort quando a ferramenta existe (máquina real).
+# The declarative manifest is the source of truth. Steam injection runs
+# best-effort in a local desktop session when steamos-add-to-steam is available.
 _slug() { local s="${1,,}"; s="${s// /-}"; printf '%s\n' "${s//[^a-z0-9._-]/}"; }
+_sh_single_quote() {
+  local sq="'\\''"
+  printf "'%s'" "${1//\'/$sq}"
+}
 
 app_launcher_dir() { printf '%s\n' "$MC_DATA_DIR/launchers"; }
 
-# make_app_launcher "Nome" "https://url" → gera o script --app (navegador numa
-# janela dedicada) e imprime o caminho. Idempotente.
+# make_app_launcher "Name" "https://url" -> writes an isolated fullscreen
+# browser launcher script and prints its path. Idempotent.
 make_app_launcher() {
-  local nome="$1" url="$2" dir f
+  local name="$1" url="$2" slug dir f profile chrome_profile brave_profile
+  local q_url q_profile q_chrome_profile q_brave_profile
+  slug="$(_slug "$name")"
   dir="$(app_launcher_dir)"; mkdir -p "$dir"
-  f="$dir/$(_slug "$nome").sh"
+  f="$dir/$slug.sh"
+  profile="$MC_DATA_DIR/browser-profiles/$slug"
+  chrome_profile="$HOME/.var/app/com.google.Chrome/config/meu-console/profiles/$slug"
+  brave_profile="$HOME/.var/app/com.brave.Browser/config/meu-console/profiles/$slug"
+  q_url="$(_sh_single_quote "$url")"
+  q_profile="$(_sh_single_quote "$profile")"
+  q_chrome_profile="$(_sh_single_quote "$chrome_profile")"
+  q_brave_profile="$(_sh_single_quote "$brave_profile")"
   write_if_changed "$f" <<EOF
 #!/usr/bin/env bash
-# Browser launcher for "$nome", generated by meu-console.
-for b in brave-browser chromium chromium-browser google-chrome-stable; do
-  command -v "\$b" >/dev/null 2>&1 && exec "\$b" --app=$url "\$@"
+# Browser launcher for $name, generated by meu-console.
+URL=$q_url
+PROFILE=$q_profile
+CHROME_PROFILE=$q_chrome_profile
+BRAVE_PROFILE=$q_brave_profile
+if command -v flatpak >/dev/null 2>&1 && flatpak info com.google.Chrome >/dev/null 2>&1; then
+  mkdir -p "\$CHROME_PROFILE"
+  exec flatpak run com.google.Chrome --user-data-dir="\$CHROME_PROFILE" --no-first-run --no-default-browser-check --start-fullscreen --app="\$URL" "\$@"
+fi
+for b in google-chrome-stable google-chrome brave-browser chromium chromium-browser; do
+  if command -v "\$b" >/dev/null 2>&1; then
+    mkdir -p "\$PROFILE"
+    exec "\$b" --user-data-dir="\$PROFILE" --no-first-run --no-default-browser-check --start-fullscreen --app="\$URL" "\$@"
+  fi
 done
-command -v flatpak >/dev/null 2>&1 && exec flatpak run com.brave.Browser --app=$url "\$@"
-exec xdg-open $url
+if command -v flatpak >/dev/null 2>&1 && flatpak info com.brave.Browser >/dev/null 2>&1; then
+  mkdir -p "\$BRAVE_PROFILE"
+  exec flatpak run com.brave.Browser --user-data-dir="\$BRAVE_PROFILE" --no-first-run --no-default-browser-check --start-fullscreen --app="\$URL" "\$@"
+fi
+exec xdg-open "\$URL"
 EOF
   chmod +x "$f"
   printf '%s\n' "$f"
 }
 
-# ensure_collection "Nome" — registra a collection (idempotente).
+# ensure_collection "Name" — records a Steam collection name (idempotent).
 ensure_collection() {
-  local nome="$1" f="$MC_STATE_DIR/collections.list"
+  local name="$1" f="$MC_STATE_DIR/collections.list"
   mkdir -p "$MC_STATE_DIR"; touch "$f"
-  grep -qxF "$nome" "$f" || printf '%s\n' "$nome" >> "$f"
+  grep -qxF "$name" "$f" || printf '%s\n' "$name" >> "$f"
 }
 
-# add_nonsteam_shortcut "Nome" "exec" ["Collection"] — registra no manifesto
-# (fonte da verdade) sem duplicar; injeta no Steam se a ferramenta existir.
+# add_nonsteam_shortcut "Name" "exec" ["Collection"] — records in the manifest
+# without duplicates and injects into Steam in a local desktop session.
 add_nonsteam_shortcut() {
-  local nome="$1" exec_cmd="$2" coll="${3:-}" f="$MC_STATE_DIR/shortcuts.tsv" fresh=0
+  local name="$1" exec_cmd="$2" coll="${3:-}" f="$MC_STATE_DIR/shortcuts.tsv" fresh=0
   local path_pattern='^/[-a-zA-Z0-9_./ ]+$' desktop
   if [[ "$exec_cmd" == *.sh && "$exec_cmd" =~ $path_pattern && -x "$exec_cmd" ]]; then
     desktop="${exec_cmd%.sh}.desktop"
     printf '[Desktop Entry]\nType=Application\nName=%s\nExec="%s"\nTerminal=false\n' \
-      "$nome" "$exec_cmd" | write_if_changed "$desktop" || return 1
+      "$name" "$exec_cmd" | write_if_changed "$desktop" || return 1
     exec_cmd="$desktop"
   fi
   mkdir -p "$MC_STATE_DIR"; touch "$f"
-  if ! awk -F'\t' -v n="$nome" -v path="$exec_cmd" -v collection="$coll" \
+  if ! awk -F'\t' -v n="$name" -v path="$exec_cmd" -v collection="$coll" \
     '$1 == n && $2 == path && $3 == collection { found = 1 } END { exit !found }' "$f"; then
     {
-      awk -F'\t' -v n="$nome" '$1 != n' "$f"
-      printf '%s\t%s\t%s\n' "$nome" "$exec_cmd" "$coll"
+      awk -F'\t' -v n="$name" '$1 != n' "$f"
+      printf '%s\t%s\t%s\n' "$name" "$exec_cmd" "$coll"
     } | write_if_changed "$f" || return 1
     fresh=1
   fi
@@ -613,7 +658,7 @@ add_nonsteam_shortcut() {
      have steamos-add-to-steam && steamos-add-to-steam "$exec_cmd" >/dev/null 2>&1; then
     return 0
   fi
-  pending "Check Steam for $nome. If it is missing, add $exec_cmd in Desktop Mode."
+  pending "Check Steam for $name. If it is missing, add $exec_cmd in Desktop Mode."
 }
 
 
@@ -625,6 +670,7 @@ add_flatpak_shortcut() {
   launcher="$dir/$id.sh"
   {
     printf '#!/usr/bin/env bash\n'
+    # shellcheck disable=SC2016
     printf 'exec flatpak run %q "$@"\n' "$id"
   } | write_if_changed "$launcher" || return 1
   chmod +x "$launcher" || return 1
@@ -632,39 +678,34 @@ add_flatpak_shortcut() {
 }
 
 # ---------------------------------------------------------------------------
-# Fase console — mídia (Kodi: biblioteca local offline estilo streaming)
+# Console phase — media center (Kodi local library)
 # ---------------------------------------------------------------------------
-# Instala um app Flatpak só se faltar (idempotente). Só aponta acervo do usuário.
+# Install a Flatpak app into user scope only when missing (idempotent).
 flatpak_install() {
   local id="$1"
-  if flatpak list --app --columns=application 2>/dev/null | grep -qx "$id"; then
+  if flatpak list --app --columns=application 2>/dev/null | grep -qxF "$id"; then
     return 0
   fi
-  flatpak install -y flathub "$id"
+  flatpak install --user -y flathub "$id"
 }
 
-# Diretório de userdata do Kodi (Flatpak). Override por KODI_USERDATA (teste/forker).
+# Kodi Flatpak userdata directory. Override with KODI_USERDATA (tests/forks).
 kodi_userdata_dir() {
-  printf '%s\n' "${KODI_USERDATA:-$HOME/.var/app/org.xbmc.Kodi/.kodi/userdata}"
+  printf '%s\n' "${KODI_USERDATA:-$HOME/.var/app/$KODI_FLATPAK_ID/data/userdata}"
 }
 
 install_media_center() {
   section "Media center"
   local mc; mc="$(recipe_get media_center || true)"
   if [[ "$mc" == kodi ]]; then
-    if flatpak_install org.xbmc.Kodi; then
+    if flatpak_install "$KODI_FLATPAK_ID"; then
       log_ok "Kodi Flatpak is available."
-      add_flatpak_shortcut "Kodi" "org.xbmc.Kodi" "Media"
+      add_flatpak_shortcut "Kodi" "$KODI_FLATPAK_ID" "Media"
     else
       pending "Kodi Flatpak installation failed. Install it before adding a Steam shortcut."
     fi
   else
     log_info "Media center: skipped (media_center=${mc:-unset})."
-  fi
-  # Stremio tem cliente nativo no Linux → app, não PWA.
-  if [[ ",$(recipe_get streaming_services)," == *,stremio,* ]]; then
-    flatpak_install com.stremio.Stremio && \
-      add_flatpak_shortcut "Stremio" "com.stremio.Stremio" "Streaming"
   fi
 }
 
@@ -704,9 +745,9 @@ kodi_local_library() {
 }
 
 # ---------------------------------------------------------------------------
-# Fase console — emulação (EmuDeck + ROMs no SSD; SEM pirataria)
+# Console phase — emulation (EmuDeck + user-owned ROM library; no piracy)
 # ---------------------------------------------------------------------------
-# Sugere o maior ponto de montagem extra (ex.: o SSD de 480 GB) p/ as ROMs.
+# Suggest the largest external/secondary mount point for user ROM storage.
 detect_roms_mount() {
   local m
   m="$(df -P 2>/dev/null \
@@ -715,7 +756,7 @@ detect_roms_mount() {
   printf '%s\n' "${m:-/mnt/roms}"
 }
 
-# Encaminha o EmuDeck (só aponta o acervo do usuário; nada é baixado).
+# Launch Bazzite's EmuDeck installer (points only to user-owned ROMs; downloads no content).
 install_emulation() {
   section "Emulation"
   local fe roms; fe="$(recipe_get emulation_frontend || true)"; roms="$(recipe_get roms_path || true)"
@@ -723,12 +764,12 @@ install_emulation() {
     log_info "Set up the '${fe:-none}' emulation frontend manually."
     return 0
   fi
-  if ! ask_yes_no "Run EmuDeck setup now?" s; then
-    pending "Emulation: run 'ujust setup-emudeck' when ready."
+  if ! ask_yes_no "Run EmuDeck setup now?" y; then
+    pending "Emulation: run 'ujust get-emudeck install' when ready."
     return 0
   fi
   if have ujust; then
-    ujust setup-emudeck || pending "EmuDeck setup failed. Complete it manually."
+    ujust get-emudeck install || pending "EmuDeck setup failed. Complete it manually with 'ujust get-emudeck install'."
   else
     pending "ujust is unavailable. Use the official EmuDeck installer at emudeck.com."
   fi
@@ -737,7 +778,7 @@ install_emulation() {
 }
 
 # ---------------------------------------------------------------------------
-# Fase console — streaming (12 serviços; PWA ou app nativo → collection)
+# Console phase — streaming (12 services: native Flatpak or isolated browser)
 # ---------------------------------------------------------------------------
 setup_streaming() {
   section "Streaming"
@@ -749,8 +790,11 @@ setup_streaming() {
     [[ -n "$svc" ]] || continue
     label="${STREAMING_LABEL[$svc]:-$svc}"
     if [[ -n "${STREAMING_FLATPAK[$svc]:-}" ]]; then
-      flatpak_install "${STREAMING_FLATPAK[$svc]}" && \
+      if flatpak_install "${STREAMING_FLATPAK[$svc]}"; then
         add_flatpak_shortcut "$label" "${STREAMING_FLATPAK[$svc]}" "Streaming"
+      else
+        pending "Streaming: Flatpak install failed for $label (${STREAMING_FLATPAK[$svc]})."
+      fi
     elif [[ -n "${STREAMING_URL[$svc]:-}" ]]; then
       launcher="$(make_app_launcher "$label" "${STREAMING_URL[$svc]}")"
       add_nonsteam_shortcut "$label" "$launcher" "Streaming"
@@ -764,7 +808,7 @@ setup_streaming() {
 }
 
 # ---------------------------------------------------------------------------
-# Fase console — loja de apps (catálogo opt-in; o resto vai pra IA)
+# Console phase — opt-in app catalog (off-catalog items go to manual/AI review)
 # ---------------------------------------------------------------------------
 install_store_apps() {
   section "App catalog"
@@ -773,18 +817,20 @@ install_store_apps() {
   local apps app; IFS=',' read -ra apps <<< "$csv"
   for app in "${apps[@]}"; do
     _in_list "$app" "${STORE_APPS[@]}" || continue
-    flatpak_install "$app" && \
+    if flatpak_install "$app"; then
       add_flatpak_shortcut "${STORE_LABEL[$app]:-$app}" "$app" "Apps"
+    else
+      pending "App catalog: Flatpak install failed for ${STORE_LABEL[$app]:-$app} ($app)."
+    fi
   done
   log_ok "App selections processed: ${#apps[@]}"
 }
 
 # ---------------------------------------------------------------------------
-# Fase console — perfis / controle parental (modo Kids)
+# Console phase — profiles and parental controls (Kids mode)
 # ---------------------------------------------------------------------------
-# Segurança = impedimento casual (barra criança pequena). O cadeado real é
-# trancar o modo desktop — ver child_mode_notes(). Gera perfis do Kodi: dono (vê
-# tudo) + Kids (biblioteca limitada + trava por combinação de botões do controle).
+# Provides casual separation for young children; lock down Desktop Mode in Steam
+# for a stronger boundary (see child_mode_notes). Creates Owner + Kids profiles.
 kodi_child_profile() {
   local kids="$1" child="${2:-Kids}" ud profdir
   ud="$(kodi_userdata_dir)"
@@ -836,15 +882,15 @@ EOF
   log_ok "Created Kodi profile '$child' with video source '$kids'."
 }
 
-# Passos manuais do gate no nível do Game Mode (não scriptável com confiança).
+# Manual steps for Game Mode parental controls (not safely scriptable).
 child_mode_notes() {
   pending "Steam parental controls: restrict access to the desktop and verify which shortcuts the child account can launch."
   pending "Test the Kodi shortcut with the child account in Game Mode."
 }
 
-# Controle de horário do Kids: gera um timer de usuário (systemd) que, fora da
-# janela permitida, encerra o modo Kids. A AÇÃO de encerrar no Game Mode é
-# finalizada na máquina (hook marcado abaixo); o resto é reproduzível pela receita.
+# Child profile schedule check: generates a systemd user timer that reports
+# times outside the allowed window. Game Mode enforcement requires a separate
+# validated integration.
 setup_child_schedule() {
   local start="$1" end="$2"
   local time_pattern='^([01][0-9]|2[0-3]):[0-5][0-9]$'
@@ -889,12 +935,12 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
-# Fase console — wizard (captura decisões na receita; não muta o sistema)
+# Console phase — wizard (captures choices into the recipe without mutating)
 # ---------------------------------------------------------------------------
 wizard_console() {
   section "Console setup wizard"
 
-  # Emulation — pasta das ROMs (SSD de jogos emulados) + front-end
+  # Emulation — ROM storage path and frontend choice
   local roms; roms="$(ask_text "ROM library path" \
     "$(recipe_get roms_path || detect_roms_mount)")"
   recipe_set roms_path "$roms"
@@ -906,7 +952,7 @@ wizard_console() {
   case "$emu" in ES-DE*) emu=es-de ;; *) emu=emudeck ;; esac
   recipe_set emulation_frontend "$emu"
 
-  # Media center (biblioteca local offline, estilo streaming)
+  # Media center (local movie/TV library)
   local mc def_mc=1
   [[ "$(recipe_get media_center)" == none ]] && def_mc=2
   mc="$(ask_choice "Media center for your local library" "$def_mc" \
@@ -914,7 +960,7 @@ wizard_console() {
   case "$mc" in None*) mc=none ;; *) mc=kodi ;; esac
   recipe_set media_center "$mc"
 
-  # Acervo local (filmes/séries do usuário) → biblioteca offline estilo streaming
+  # Local media directory for Kodi
   if [[ "$mc" == kodi ]]; then
     local lib; lib="$(ask_text "Local movie and TV library path" \
       "$(recipe_get media_library_path || echo /mnt/media/movies)")"
@@ -971,7 +1017,7 @@ wizard_console() {
 }
 
 # ---------------------------------------------------------------------------
-# Fase console — executor de IA (só o que ficou fora do catálogo)
+# Console phase — off-catalog apps and optional companion tools
 # ---------------------------------------------------------------------------
 _in_list() {
   local needle="$1"; shift; local x
@@ -979,8 +1025,8 @@ _in_list() {
   return 1
 }
 
-# Lê a receita, acha apps fora do catálogo e aciona o harness
-# propondo→confirmando. Em modo não-interativo NÃO executa nada sensível.
+# Read the recipe, detect apps outside the catalog, and report them for manual
+# review (never executes sensitive actions silently).
 ai_execute_rest() {
   section "Apps outside the catalog"
   local csv extras=() apps app
@@ -999,8 +1045,56 @@ ai_execute_rest() {
   pending "Review these apps outside the catalog and install each one separately: ${extras[*]}"
 }
 
+resolve_tools_dir() {
+  if [[ -n "${MC_TOOLS_DIR:-}" ]]; then
+    printf '%s\n' "$MC_TOOLS_DIR"
+    return 0
+  fi
+  local src="${BASH_SOURCE[0]:-}"
+  if [[ -n "$src" && -f "$src" ]]; then
+    printf '%s/tools\n' "$(cd "$(dirname "$src")" && pwd)"
+  fi
+}
+
+# Optionally run validated companion scripts in sibling tools/ (opt-in, default n).
+# Skips silently when running standalone without a tools/ directory.
+run_companion_tools() {
+  local tools_dir
+  tools_dir="$(resolve_tools_dir)"
+  if [[ -z "$tools_dir" || ! -d "$tools_dir" ]]; then
+    return 0
+  fi
+  section "Optional companion tools"
+  if ! have python3; then
+    pending "python3 is unavailable. Run the companion scripts in '$tools_dir' once Python 3 is installed."
+    return 0
+  fi
+  local entry script_name prompt script_path
+  local entries=(
+    "register-steam-streaming.py|Register streaming apps and controller layouts in Steam now?"
+    "setup-kodi-streaming.py|Install legitimate subscription streaming add-ons in Kodi now?"
+    "setup-decky-theme.py|Install the meu-console TV theme in Decky CSS Loader now?"
+    "setup-power-performance.py|Configure full-performance power settings and ambient screensaver now?"
+  )
+  for entry in "${entries[@]}"; do
+    script_name="${entry%%|*}"
+    prompt="${entry#*|}"
+    script_path="$tools_dir/$script_name"
+    [[ -f "$script_path" ]] || continue
+    if ask_yes_no "$prompt" n; then
+      if python3 "$script_path" </dev/null; then
+        log_ok "Completed $script_name."
+      else
+        pending "Companion script failed: python3 $script_path"
+      fi
+    else
+      pending "Optional companion script skipped: python3 $script_path"
+    fi
+  done
+}
+
 # ---------------------------------------------------------------------------
-# Relatório + main
+# Report + main
 # ---------------------------------------------------------------------------
 report() {
   section "Setup summary"
@@ -1053,7 +1147,7 @@ main() {
   recipe_init ""
   wizard_console
   if [[ "$mode" == --plan ]]; then
-    section "Proposed console selections"
+    printf '\n== Proposed console selections ==\n'
     local key
     for key in "${RECIPE_KEYS[@]}"; do
       if ! recipe_is_secret_key "$key"; then printf '%s=%s\n' "$key" "${RECIPE[$key]}"; fi
@@ -1096,11 +1190,12 @@ main() {
     local lib; lib="$(recipe_get media_library_path || true)"
     if [[ -n "$lib" ]]; then kodi_local_library "$lib"; fi
   fi
+  run_companion_tools
 
   recipe_write
   report
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   main "$@"
 fi

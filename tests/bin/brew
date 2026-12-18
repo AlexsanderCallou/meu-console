@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Stub do brew. BREW_INSTALLED = formulas "ja instaladas" (separadas por espaco).
+# Stub for brew. BREW_INSTALLED lists space-separated already-installed formulas.
 # shellcheck source=/dev/null
 . "$(dirname "$0")/_log.sh"
 case "$1" in
-  list) for f in ${BREW_INSTALLED:-}; do echo "$f"; done ;;
+  list)
+    read -ra items <<< "${BREW_INSTALLED:-}"
+    for f in "${items[@]}"; do [[ -n "$f" ]] && echo "$f"; done
+    ;;
   *) stub_log brew "$*" ;;
 esac

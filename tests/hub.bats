@@ -2,30 +2,40 @@
 load helpers
 setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
 
-@test "make_app_launcher: gera launcher executavel --app com a url" {
-  f="$(make_app_launcher "Netflix" "https://www.netflix.com")"
+@test "make_app_launcher generates an executable fullscreen launcher with isolated Flatpak profiles and safe URL quoting" {
+  local raw_url="https://example.com/watch?a=1&b=2&q=it's\$(touch $BATS_TEST_TMPDIR/pwn)"
+  f="$(make_app_launcher "Example TV" "$raw_url")"
   [ -x "$f" ]
-  grep -qF -- "--app=https://www.netflix.com" "$f"
+  bash -n "$f"
+  grep -qF -- "--user-data-dir=" "$f"
+  grep -qF -- "--start-fullscreen" "$f"
+  grep -qF -- "com.google.Chrome" "$f"
+  grep -qF -- ".var/app/com.google.Chrome/config/meu-console/profiles/example-tv" "$f"
+  grep -qF -- ".var/app/com.brave.Browser/config/meu-console/profiles/example-tv" "$f"
+  local parsed_url
+  parsed_url="$(bash -c 'eval "$(grep "^URL=" "$1")"; printf "%s" "$URL"' _ "$f")"
+  [ "$parsed_url" = "$raw_url" ]
+  [ ! -e "$BATS_TEST_TMPDIR/pwn" ]
 }
 
-@test "make_app_launcher: idempotente (re-run nao muda o arquivo)" {
+@test "make_app_launcher is idempotent on repeated runs" {
   f="$(make_app_launcher "Netflix" "https://www.netflix.com")"
-  cp -a "$f" "$BATS_TEST_TMPDIR/antes"
+  cp -a "$f" "$BATS_TEST_TMPDIR/before"
   make_app_launcher "Netflix" "https://www.netflix.com" >/dev/null
-  cmp -s "$f" "$BATS_TEST_TMPDIR/antes"
+  cmp -s "$f" "$BATS_TEST_TMPDIR/before"
 }
 
-@test "add_nonsteam_shortcut: registra no manifesto e nao duplica em re-run" {
-  add_nonsteam_shortcut "Kodi" "/usr/bin/kodi" "Midia"
-  add_nonsteam_shortcut "Kodi" "/usr/bin/kodi" "Midia"
+@test "add_nonsteam_shortcut records in manifest without duplicating on re-run" {
+  add_nonsteam_shortcut "Kodi" "/usr/bin/kodi" "Media"
+  add_nonsteam_shortcut "Kodi" "/usr/bin/kodi" "Media"
   run awk -F'\t' '$1=="Kodi"{n++} END{print n+0}' "$MC_STATE_DIR/shortcuts.tsv"
   [ "$output" -eq 1 ]
 }
 
-@test "add_nonsteam_shortcut: registra a collection sem duplicar" {
-  add_nonsteam_shortcut "Kodi" "/usr/bin/kodi" "Midia"
-  add_nonsteam_shortcut "Stremio" "/usr/bin/stremio" "Midia"
-  run grep -cxF "Midia" "$MC_STATE_DIR/collections.list"
+@test "add_nonsteam_shortcut records collections without duplicates" {
+  add_nonsteam_shortcut "Kodi" "/usr/bin/kodi" "Media"
+  add_nonsteam_shortcut "Stremio" "/usr/bin/stremio" "Media"
+  run grep -cxF "Media" "$MC_STATE_DIR/collections.list"
   [ "$output" -eq 1 ]
   [ "$(wc -l < "$MC_STATE_DIR/shortcuts.tsv")" -eq 2 ]
 }
@@ -43,10 +53,10 @@ setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
   shortcut="$(awk -F '\t' '$1 == "Kodi" {print $2}' "$MC_STATE_DIR/shortcuts.tsv")"
   [[ "$shortcut" == *.desktop ]]
   grep -Fq 'Type=Application' "$shortcut"
-  local launcher="$MC_DATA_DIR/launchers/org.xbmc.Kodi.sh"
+  local launcher="$MC_DATA_DIR/launchers/tv.kodi.Kodi.sh"
   grep -Fqx "Exec=\"$launcher\"" "$shortcut"
   [ -x "$launcher" ]
-  grep -Fq 'exec flatpak run org.xbmc.Kodi "$@"' "$launcher"
+  grep -Fq 'exec flatpak run tv.kodi.Kodi "$@"' "$launcher"
 }
 
 @test "a headless run records pending Steam work and leaves the Steam session alone" {
@@ -75,8 +85,8 @@ setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
 }
 
 @test "a Flatpak shortcut replaces an older manifest command with a file path" {
-  add_nonsteam_shortcut "Kodi" "flatpak run org.xbmc.Kodi" "Media"
-  add_flatpak_shortcut "Kodi" "org.xbmc.Kodi" "Media"
+  add_nonsteam_shortcut "Kodi" "flatpak run tv.kodi.Kodi" "Media"
+  add_flatpak_shortcut "Kodi" "tv.kodi.Kodi" "Media"
   [ "$(wc -l < "$MC_STATE_DIR/shortcuts.tsv")" -eq 1 ]
   local shortcut
   shortcut="$(cut -f2 "$MC_STATE_DIR/shortcuts.tsv")"

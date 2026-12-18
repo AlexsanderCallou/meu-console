@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Stub do flatpak. FLATPAK_INSTALLED="id1 id2" simula apps já instalados.
+# Stub for flatpak. FLATPAK_INSTALLED="id1 id2" simulates installed apps.
 # shellcheck source=/dev/null
 . "$(dirname "$0")/_log.sh"
 stub_log flatpak "$*"
 case "$1" in
   list)
-    # lista os app ids instalados, um por linha
-    for id in ${FLATPAK_INSTALLED:-}; do printf '%s\n' "$id"; done
+    read -ra ids <<< "${FLATPAK_INSTALLED:-}"
+    for id in "${ids[@]}"; do [[ -n "$id" ]] && printf '%s\n' "$id"; done
     ;;
 esac
 exit 0

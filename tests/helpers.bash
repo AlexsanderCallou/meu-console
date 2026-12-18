@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Setup comum: HOME isolado, stubs no PATH, logs por teste, nada toca o sistema.
+# Common test setup: isolated HOME, stubs on PATH, per-test logs, no host mutations.
 REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
 STUBS="$REPO/tests/bin"
 
@@ -15,15 +15,14 @@ setup_isolated() {
   source "$REPO/meu-console.sh"
 }
 
-# PATH com os stubs, exceto os nomes dados (simula comando ausente).
+# Build a PATH with all stubs except the named commands (simulates missing tools).
 path_without() {
-  local d="$BATS_TEST_TMPDIR/bin-sem" f
+  local d="$BATS_TEST_TMPDIR/bin-without" f
   mkdir -p "$d"
   for f in "$STUBS"/*; do
     local n; n="$(basename "$f")"
     [[ " $* " == *" $n "* ]] || ln -sf "$f" "$d/$n"
   done
-  # mantem utilitarios do sistema, mas sem os stubs originais
   printf '%s' "$d:/usr/local/bin:/usr/bin:/bin"
 }
 

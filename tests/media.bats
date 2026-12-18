@@ -2,35 +2,37 @@
 load helpers
 setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
 
-@test "install_media_center: instala Kodi via flatpak" {
+@test "install_media_center installs Kodi via user-scope Flatpak (tv.kodi.Kodi)" {
   recipe_set media_center kodi
   install_media_center
-  stub_log_of flatpak | grep -q 'install .*org.xbmc.Kodi'
+  stub_log_of flatpak | grep -q 'install --user -y flathub tv.kodi.Kodi'
 }
 
-@test "install_media_center: idempotente (Kodi ja instalado = nao reinstala)" {
+@test "install_media_center is idempotent when Kodi is already installed" {
   recipe_set media_center kodi
-  export FLATPAK_INSTALLED="org.xbmc.Kodi"
+  export FLATPAK_INSTALLED="tv.kodi.Kodi"
   install_media_center
   ! stub_log_of flatpak | grep -q 'install'
 }
 
-@test "install_media_center: media_center=none nao instala Kodi" {
+@test "install_media_center skips Kodi when media_center is none" {
   recipe_set media_center none
   install_media_center
-  ! stub_log_of flatpak | grep -q 'org.xbmc.Kodi'
+  ! stub_log_of flatpak | grep -q 'tv.kodi.Kodi'
 }
 
-@test "install_media_center: Stremio nativo quando marcado no streaming" {
-  recipe_set media_center none
+@test "install_media_center does not duplicate Stremio installation even when Kodi is enabled" {
+  recipe_set media_center kodi
   recipe_set streaming_services "stremio"
   install_media_center
-  stub_log_of flatpak | grep -q 'com.stremio.Stremio'
+  stub_log_of flatpak | grep -q 'install --user -y flathub tv.kodi.Kodi'
+  ! stub_log_of flatpak | grep -q 'com.stremio.Stremio'
 }
 
-@test "kodi_local_library: gera sources.xml apontando o acervo do usuario" {
-  kodi_local_library "/mnt/midia/filmes"
-  grep -rq "/mnt/midia/filmes" "$HOME/.var/app/org.xbmc.Kodi"
+@test "kodi_local_library generates sources.xml under tv.kodi.Kodi data/userdata" {
+  kodi_local_library "/mnt/media/movies"
+  [ -f "$HOME/.var/app/tv.kodi.Kodi/data/userdata/sources.xml" ]
+  grep -Fq "/mnt/media/movies" "$HOME/.var/app/tv.kodi.Kodi/data/userdata/sources.xml"
 }
 
 @test "kodi_local_library preserves an existing sources file" {

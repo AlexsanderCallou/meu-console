@@ -2,20 +2,20 @@
 load helpers
 setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
 
-@test "install_store_apps: instala os marcados via flatpak" {
+@test "install_store_apps installs selected catalog apps via user-scope Flatpak" {
   recipe_set store_apps "com.spotify.Client"
   install_store_apps
-  stub_log_of flatpak | grep -q 'install .*com.spotify.Client'
+  stub_log_of flatpak | grep -q 'install --user -y flathub com.spotify.Client'
 }
 
-@test "install_store_apps: idempotente (ja instalado = nao reinstala)" {
+@test "install_store_apps is idempotent when app is already installed" {
   recipe_set store_apps "com.spotify.Client"
   export FLATPAK_INSTALLED="com.spotify.Client"
   install_store_apps
   ! stub_log_of flatpak | grep -q 'install'
 }
 
-@test "install_store_apps: sem marcados = no-op" {
+@test "install_store_apps is a no-op when no apps are selected" {
   recipe_set store_apps ""
   install_store_apps
   ! stub_called flatpak

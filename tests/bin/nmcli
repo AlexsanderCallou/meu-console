@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Stub do nmcli.
-#  NM_DEVICES : saida de "device status" (formato -t DEVICE:TYPE:STATE)
-#  NM_CURRENT : "prioridade metrica" atuais de toda conexao (default "0 -1")
+# Stub for nmcli.
+#  NM_DEVICES : output for "device status" (-t DEVICE:TYPE:STATE)
+#  NM_CURRENT : current "priority metric" for connections (default "0 -1")
 # shellcheck source=/dev/null
 . "$(dirname "$0")/_log.sh"
 args="$*"

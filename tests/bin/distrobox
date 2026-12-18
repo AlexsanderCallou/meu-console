@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Stub do distrobox. DISTROBOX_BOXES = caixas existentes.
+# Stub for distrobox. DISTROBOX_BOXES lists space-separated existing containers.
 # shellcheck source=/dev/null
 . "$(dirname "$0")/_log.sh"
 case "$1" in
-  list) echo "ID | NAME | STATUS | IMAGE"; for b in ${DISTROBOX_BOXES:-}; do echo "abc | $b | Up | fedora"; done ;;
+  list)
+    echo "ID | NAME | STATUS | IMAGE"
+    read -ra boxes <<< "${DISTROBOX_BOXES:-}"
+    for b in "${boxes[@]}"; do [[ -n "$b" ]] && echo "abc | $b | Up | fedora"; done
+    ;;
   *) stub_log distrobox "$*" ;;
 esac

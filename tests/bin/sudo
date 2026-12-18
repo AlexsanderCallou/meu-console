@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stub do sudo: registra e executa sem privilegio.
+# Stub for sudo: logs arguments and executes unprivileged.
 # shellcheck source=/dev/null
 . "$(dirname "$0")/_log.sh"
 stub_log sudo "$*"

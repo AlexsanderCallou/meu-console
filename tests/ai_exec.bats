@@ -2,26 +2,26 @@
 load helpers
 setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
 
-@test "ai_execute_rest: nao age (nao chama o harness) em modo nao-interativo" {
-  recipe_set store_apps "app.fora.do.catalogo"
+@test "ai_execute_rest does not invoke the harness in non-interactive mode" {
+  recipe_set store_apps "app.outside.Catalog"
   ai_execute_rest
   ! stub_called cmd
 }
 
-@test "ai_execute_rest: item fora do catalogo vira pendencia" {
-  recipe_set store_apps "app.fora.do.catalogo"
+@test "ai_execute_rest records off-catalog apps as pending manual review" {
+  recipe_set store_apps "app.outside.Catalog"
   ai_execute_rest
-  printf '%s\n' "${PENDING[@]}" | grep -q "app.fora.do.catalogo"
+  printf '%s\n' "${PENDING[@]}" | grep -q "app.outside.Catalog"
 }
 
-@test "ai_execute_rest: tudo no catalogo = nada pra IA" {
+@test "ai_execute_rest is a no-op when all apps are in the catalog" {
   recipe_set store_apps "com.spotify.Client"
   ai_execute_rest
   ! stub_called cmd
   printf '%s\n' "${PENDING[@]:-}" | grep -qv "com.spotify.Client"
 }
 
-@test "guarda-corpo exige confirmacao (propoe->confirma)" {
+@test "guardrail policy requires explicit confirmation" {
   write_ai_guardrail
   grep -qi "confirm" "$MC_CONFIG_DIR"/ai-guardrail*
 }

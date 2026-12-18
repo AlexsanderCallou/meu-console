@@ -2,7 +2,7 @@
 load helpers
 setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
 
-@test "wizard_console: nao-interativo grava os campos-chave na receita" {
+@test "wizard_console records key console fields non-interactively" {
   wizard_console
   recipe_write
   grep -q '^emulation_frontend=emudeck' "$RECIPE_PATH"
@@ -11,13 +11,13 @@ setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
   grep -q '^streaming_services=' "$RECIPE_PATH"
 }
 
-@test "wizard_console: com Kodi grava a pasta do acervo (media_library_path)" {
+@test "wizard_console records media_library_path when Kodi is enabled" {
   wizard_console
   [ "$(recipe_get media_center)" = kodi ]
   [ -n "$(recipe_get media_library_path)" ]
 }
 
-@test "wizard_console: perfil Kids ligado grava child_profile + pasta + horario" {
+@test "wizard_console records child profile path and schedule when enabled" {
   wizard_console
   [ "$(recipe_get child_profile)" = yes ]
   [ -n "$(recipe_get child_library_path)" ]
@@ -25,22 +25,23 @@ setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
   [ -n "$(recipe_get child_time_end)" ]
 }
 
-@test "wizard_console: catalogo de streaming default inclui os 12 servicos do dono" {
+@test "wizard_console default streaming catalog includes expected services" {
   wizard_console
-  local svc="$(recipe_get streaming_services)"
+  local svc
+  svc="$(recipe_get streaming_services)"
   [[ "$svc" == *netflix* ]]
   [[ "$svc" == *stremio* ]]
   [[ "$svc" == *globoplay* ]]
+  [[ "$svc" == *youtube* ]]
 }
 
-@test "wizard_console: nunca grava segredo na receita" {
+@test "wizard_console never writes secrets into the recipe" {
   wizard_console
   recipe_write
-  # só linhas de dados (ignora comentários do cabeçalho)
   ! grep -v '^#' "$RECIPE_PATH" | grep -Eiq 'password|token|secret|_key=|sk-'
 }
 
-@test "wizard_console: idempotente — re-run nao duplica chaves" {
+@test "wizard_console is idempotent and does not duplicate keys on re-run" {
   wizard_console; recipe_write
   recipe_init "$RECIPE_PATH"; wizard_console; recipe_write
   [ "$(grep -c '^media_center=' "$RECIPE_PATH")" -eq 1 ]

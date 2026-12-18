@@ -241,3 +241,197 @@ err = err_buf.getvalue().lower()
 assert "sudo" in err or "root" in err, f"unexpected stderr: {err!r}"
 PY
 }
+
+@test "bt-watchdog.py detects UHID errors, D-Bus disconnects, fails closed, retries power on, and enforces cooldown" {
+  python3 - "$REPO/tools/bt-watchdog.py" <<'PY'
+import importlib.util
+import sys
+import threading
+
+spec = importlib.util.spec_from_file_location("btw", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+# UHID log detection
+assert mod.is_uhid_error_line("profiles/input/hog-lib.c:report_value_cb() bt_uhid_input: Invalid argument (22)")
+assert mod.is_uhid_error_line("bt_uhid_send: Invalid argument (22)")
+assert not mod.is_uhid_error_line("Player registered: sender=:1.49 path=/_1_623")
+
+# D-Bus PropertiesChanged state machine
+state = {}
+dbus_sample_disconnect = [
+    "signal time=1.0 sender=:1.2 -> destination=(null) serial=9 path=/org/bluez/hci0/dev_AA_BB; interface=org.freedesktop.DBus.Properties; member=PropertiesChanged",
+    '   string "org.bluez.Device1"',
+    "   array [",
+    "      dict entry(",
+    '         string "Connected"',
+    "         variant             boolean false",
+    "      )",
+    "   ]",
+]
+hits = [mod.parse_dbus_disconnect_line(line, state) for line in dbus_sample_disconnect]
+assert hits.count(True) == 1
+
+# Non-Device1 interface (e.g., Adapter1) and Connected=true must be ignored
+dbus_sample_other = [
+    "signal time=2.0 sender=:1.2 -> destination=(null) serial=10 path=/org/bluez/hci0; interface=org.freedesktop.DBus.Properties; member=PropertiesChanged",
+    '   string "org.bluez.Adapter1"',
+    '         string "Connected"',
+    "         variant             boolean false",
+    "signal time=3.0 sender=:1.2 -> destination=(null) serial=11 path=/org/bluez/hci0/dev_AA_BB; interface=org.freedesktop.DBus.Properties; member=PropertiesChanged",
+    '   string "org.bluez.Device1"',
+    '         string "Connected"',
+    "         variant             boolean true",
+]
+assert not any(mod.parse_dbus_disconnect_line(line, state) for line in dbus_sample_other)
+
+# Fake command runner + fake clock
+now = [100.0]
+powered = [True]
+connected = [[]]
+connected_rc = [0]
+power_on_failures = [0]
+calls = []
+
+def fake_run(cmd):
+    calls.append(cmd)
+    if cmd == ["bluetoothctl", "show"]:
+        return (0, "Controller AA:BB\n\tPowered: yes\n" if powered[0] else "Controller AA:BB\n\tPowered: no\n")
+    if cmd == ["bluetoothctl", "devices", "Connected"]:
+        if connected_rc[0] != 0:
+            return (connected_rc[0], "error")
+        return (0, "\n".join(connected[0]) + ("\n" if connected[0] else ""))
+    if cmd == ["bluetoothctl", "power", "on"] and power_on_failures[0] > 0:
+        power_on_failures[0] -= 1
+        return (1, "Failed to set power on")
+    return (0, "")
+
+stop_event = threading.Event()
+wd = mod.BluetoothWatchdog(
+    runner=fake_run,
+    clock=lambda: now[0],
+    sleep=lambda s: now.__setitem__(0, now[0] + s),
+    stop_event=stop_event,
+    cooldown_seconds=30.0,
+    power_cycle_sleep=2.0,
+    power_on_retries=3,
+    power_on_retry_sleep=0.5,
+)
+
+# 1. Idle disconnect with another device still connected -> must NOT reset
+connected[0] = ["Device 11:22:33:44:55:66 Living Room Speaker"]
+assert wd.maybe_reset("idle_disconnect", require_zero_connected=True) is False
+assert ["bluetoothctl", "power", "off"] not in calls
+
+# 2. Idle disconnect when bluetoothctl devices Connected fails -> fails closed (must NOT reset)
+connected[0] = []
+connected_rc[0] = 1
+assert wd.maybe_reset("idle_disconnect", require_zero_connected=True) is False
+assert ["bluetoothctl", "power", "off"] not in calls
+connected_rc[0] = 0
+
+# 3. Idle disconnect with adapter powered OFF by user -> must NOT turn BT back on
+powered[0] = False
+assert wd.maybe_reset("idle_disconnect", require_zero_connected=True) is False
+assert ["bluetoothctl", "power", "on"] not in calls
+
+# 4. Idle disconnect with adapter ON and 0 connected -> MUST power off THEN power on
+powered[0] = True
+calls.clear()
+assert wd.maybe_reset("idle_disconnect", require_zero_connected=True) is True
+assert calls[-2:] == [["bluetoothctl", "power", "off"], ["bluetoothctl", "power", "on"]]
+
+# 5. Immediate repeat inside 30s cooldown -> MUST skip
+calls.clear()
+now[0] += 5.0
+assert wd.maybe_reset("uhid_einval", require_zero_connected=False) is False
+assert calls == []
+
+# 6. After cooldown expires, uhid_einval resets and retries transient power-on failure
+now[0] += 30.0
+connected[0] = ["Device AA:BB:CC:DD:EE:FF Gamepad"]
+power_on_failures[0] = 1
+calls.clear()
+assert wd.maybe_reset("uhid_einval", require_zero_connected=False) is True
+assert calls[-3:] == [
+    ["bluetoothctl", "power", "off"],
+    ["bluetoothctl", "power", "on"],
+    ["bluetoothctl", "power", "on"],
+]
+
+# 7. Schedule debounce + cancel_timers + stop_event guard
+assert wd.schedule_reset("uhid", 60.0, "uhid_einval", False) is True
+assert wd.schedule_reset("uhid", 60.0, "uhid_einval", False) is False
+wd.drain_and_cancel()
+assert wd.schedule_reset("disconnect", 1.0, "idle_disconnect", True) is False
+now[0] += 60.0
+assert wd.maybe_reset("uhid_einval", require_zero_connected=False) is False
+PY
+}
+
+@test "setup-power-performance.py installs bt-watchdog script and user systemd unit idempotently with backup" {
+  python3 - "$REPO/tools/setup-power-performance.py" "$REPO/tools/bt-watchdog.py" "$BATS_TEST_TMPDIR" <<'PY'
+import importlib.util
+import os
+import stat
+import sys
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("spp", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+src_script = Path(sys.argv[2])
+tmpdir = Path(sys.argv[3])
+script = mod.BT_WATCHDOG_BIN
+unit = mod.BT_WATCHDOG_UNIT
+
+# Pre-seed stale script and unit to verify timestamped backups
+script.parent.mkdir(parents=True, exist_ok=True)
+script.write_text("# stale watchdog\n", encoding="utf-8")
+unit.parent.mkdir(parents=True, exist_ok=True)
+unit.write_text("[Unit]\nDescription=Stale\n", encoding="utf-8")
+
+# First run with stubbed systemctl on PATH: overwrites with backups and restarts once (no double-start)
+res1 = mod.install_bluetooth_watchdog(enable_service=True)
+assert res1["script_updated"] is True
+assert res1["unit_updated"] is True
+assert res1["service_enabled"] is True
+assert res1["service_active"] is True
+
+assert script.is_file()
+assert script.stat().st_mode & stat.S_IXUSR
+assert script.read_text(encoding="utf-8") == src_script.read_text(encoding="utf-8")
+
+script_baks = list(script.parent.glob("meu-console-bt-watchdog.py.bak-*"))
+unit_baks = list(unit.parent.glob("meu-console-bt-watchdog.service.bak-*"))
+assert len(script_baks) == 1
+assert "# stale watchdog" in script_baks[0].read_text(encoding="utf-8")
+assert len(unit_baks) == 1
+assert "Description=Stale" in unit_baks[0].read_text(encoding="utf-8")
+
+unit_text = unit.read_text(encoding="utf-8")
+assert "ExecStart=/usr/bin/python3 %h/.local/bin/meu-console-bt-watchdog.py" in unit_text
+assert "WantedBy=default.target" in unit_text
+
+log_file = Path(os.environ["STUB_LOG_DIR"]) / "systemctl.log"
+log1 = log_file.read_text(encoding="utf-8").splitlines()
+assert "--user daemon-reload" in log1
+assert "--user enable meu-console-bt-watchdog.service" in log1
+assert "--user restart meu-console-bt-watchdog.service" in log1
+assert "--user enable --now meu-console-bt-watchdog.service" not in log1
+
+# Idempotent second run: no extra backups, uses start instead of restart
+log_file.write_text("", encoding="utf-8")
+res2 = mod.install_bluetooth_watchdog(enable_service=True)
+assert res2["script_updated"] is False
+assert res2["unit_updated"] is False
+assert res2["service_enabled"] is True
+assert res2["service_active"] is True
+assert len(list(script.parent.glob("meu-console-bt-watchdog.py.bak-*"))) == 1
+assert len(list(unit.parent.glob("meu-console-bt-watchdog.service.bak-*"))) == 1
+log2 = log_file.read_text(encoding="utf-8").splitlines()
+assert "--user start meu-console-bt-watchdog.service" in log2
+assert "--user restart meu-console-bt-watchdog.service" not in log2
+PY
+}

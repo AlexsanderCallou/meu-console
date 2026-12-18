@@ -49,14 +49,17 @@
     self-contained `meu-console TV` v1.1 CSS Loader theme targeting Steam's
     12-character CSS module hashes (Home cleanup preserving Library, full-screen
     Hero, rounded dark-glass Main Menu and Quick Access).
-  - `tools/setup-power-performance.py`: disables suspend and power-saving
-    throttles in Steam Game Mode (CEF `SteamClient.Settings`) and KDE
-    (`powerdevilrc`), installs the native 20-minute ambient wallpaper
-    screensaver (`meu-console-ambient`) with 2-hour blackout, pairs with
+  - `tools/setup-power-performance.py` + `tools/bt-watchdog.py`: disables
+    suspend and power-saving throttles in Steam Game Mode (CEF
+    `SteamClient.Settings`) and KDE (`powerdevilrc`), installs the native
+    20-minute ambient wallpaper screensaver (`meu-console-ambient`) with 2-hour
+    blackout, installs the user-session `meu-console-bt-watchdog.service`
+    (auto-recovers BlueZ BLE HOGP `bt_uhid_input: Invalid argument` stalls and
+    idle disconnects without interrupting active devices), pairs with
     `tuned-adm profile throughput-performance-bazzite`, and supports
     `sudo python3 tools/setup-power-performance.py --bluetooth` to disable USB
     Bluetooth autosuspend (`btusb` + `udev`) and BLE privacy rotation
-    (`Privacy=off`, `FastConnectable=true`) for reliable gamepad reconnection.
+    (`Privacy=off`, `FastConnectable=true`).
 - **Launcher decision:** Steam Gaming Mode is the approved primary launcher.
   OpenGamepadUI and a potential Flex Launcher fork remain fallback candidates
   only if Steam fails acceptance testing.

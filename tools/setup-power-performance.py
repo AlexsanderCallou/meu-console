@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure full-performance, no-suspend, 20m ambient wallpaper, and 2h display-off for meu-console."""
+"""Configure full-performance, no-suspend, 20m ambient wallpaper, 2h display-off, and Bluetooth reconnect watchdog for meu-console."""
 import argparse
 import base64
 from datetime import datetime
@@ -22,6 +22,24 @@ SCREENSAVER_NAME = "meu-console-ambient"
 SCREENSAVER_DIR = STEAM_DIR / "config/uioverrides/screensavers" / SCREENSAVER_NAME
 SCREENSAVER_ID = f"uioverride-{SCREENSAVER_NAME}"
 POWERDEVILRC = XDG_CONFIG_HOME / "powerdevilrc"
+BT_WATCHDOG_SRC = Path(__file__).resolve().with_name("bt-watchdog.py")
+BT_WATCHDOG_BIN = HOME / ".local/bin/meu-console-bt-watchdog.py"
+BT_WATCHDOG_UNIT_NAME = "meu-console-bt-watchdog.service"
+BT_WATCHDOG_UNIT = XDG_CONFIG_HOME / "systemd/user" / BT_WATCHDOG_UNIT_NAME
+
+BT_WATCHDOG_SERVICE_CONTENT = """[Unit]
+Description=meu-console Bluetooth Gamepad Reconnect Watchdog
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/bin/meu-console-bt-watchdog.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+"""
 
 # Steam ClientSettings protobuf field numbers (verified on Steam build 1797451042)
 STEAM_SETTINGS_SPEC = (
@@ -234,11 +252,17 @@ def atomic_write(path: Path, content: str, mode: int = 0o644, backup: bool = Fal
             return False
         if backup:
             _backup_file(path)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as tmp:
-        tmp.write(content)
-        tmp_path = Path(tmp.name)
-    tmp_path.chmod(mode)
-    os.replace(tmp_path, path)
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, mode="w", encoding="utf-8") as tmp:
+            tmp.write(content)
+            tmp_path = Path(tmp.name)
+        tmp_path.chmod(mode)
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
     return True
 
 
@@ -512,9 +536,70 @@ def configure_bluetooth_always_on(
     }
 
 
+def install_bluetooth_watchdog(enable_service: bool = True) -> dict:
+    if not BT_WATCHDOG_SRC.is_file():
+        return {"script_updated": False, "unit_updated": False, "service_enabled": False, "reason": "bt-watchdog.py missing"}
+
+    script_updated = atomic_write(
+        BT_WATCHDOG_BIN,
+        BT_WATCHDOG_SRC.read_text(encoding="utf-8"),
+        mode=0o755,
+        backup=True,
+    )
+    unit_updated = atomic_write(
+        BT_WATCHDOG_UNIT,
+        BT_WATCHDOG_SERVICE_CONTENT,
+        mode=0o644,
+        backup=True,
+    )
+
+    service_enabled = False
+    service_active = False
+    reason = ""
+    if enable_service and shutil.which("systemctl"):
+        env_check = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, text=True)
+        if env_check.returncode == 0:
+            subprocess.run(["systemctl", "--user", "daemon-reload"], capture_output=True, text=True, check=False)
+            enable_res = subprocess.run(
+                ["systemctl", "--user", "enable", BT_WATCHDOG_UNIT_NAME],
+                capture_output=True,
+                text=True,
+            )
+            service_enabled = enable_res.returncode == 0
+            if service_enabled:
+                action = "restart" if (script_updated or unit_updated) else "start"
+                act_res = subprocess.run(
+                    ["systemctl", "--user", action, BT_WATCHDOG_UNIT_NAME],
+                    capture_output=True,
+                    text=True,
+                )
+                service_active = act_res.returncode == 0
+                if not service_active:
+                    reason = (act_res.stderr or act_res.stdout).strip()
+            else:
+                reason = (enable_res.stderr or enable_res.stdout).strip()
+        else:
+            reason = "systemd user session unavailable"
+
+    result = {
+        "script_updated": script_updated,
+        "unit_updated": unit_updated,
+        "service_enabled": service_enabled,
+        "service_active": service_active,
+        "script_path": str(BT_WATCHDOG_BIN),
+        "unit_path": str(BT_WATCHDOG_UNIT),
+    }
+    if reason:
+        result["reason"] = reason
+    return result
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="Configure full-performance power settings, ambient screensaver, and optional Bluetooth keepalive."
+        description=(
+            "Configure full-performance power settings, ambient screensaver, "
+            "user-session Bluetooth reconnect watchdog service, and optional /etc Bluetooth keepalive."
+        )
     )
     p.add_argument(
         "--bluetooth",
@@ -537,6 +622,7 @@ def main(argv: list[str] | None = None) -> int:
     ss_changed = install_ambient_screensaver()
     kde_ok = configure_kde_powerdevil()
     steam_res = configure_steam_gamemode()
+    bt_watchdog_res = install_bluetooth_watchdog()
 
     tuned_active = "unknown"
     if shutil.which("tuned-adm"):
@@ -550,6 +636,7 @@ def main(argv: list[str] | None = None) -> int:
                 "screensaver_path": str(SCREENSAVER_DIR / "index.html"),
                 "kde_powerdevil_configured": kde_ok,
                 "steam_gamemode": steam_res,
+                "bt_watchdog": bt_watchdog_res,
                 "tuned_status": tuned_active,
             },
             indent=2,

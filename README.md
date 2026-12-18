@@ -63,13 +63,16 @@ directly on Bazzite):
 - `tools/setup-decky-theme.py` & `tools/meu-console-tv-theme/` — installs Decky
   CSS Loader and the lightweight `meu-console TV` console UI theme (Home
   cleanup, full-screen Hero art, and rounded glass menus).
-- `tools/setup-power-performance.py` — disables suspend and power-saving
-  throttles in Steam Game Mode and KDE, installs the native 20-minute ambient
-  wallpaper screensaver (`meu-console-ambient`) with 2-hour blackout, and
-  configures 2-hour display-off in KDE. Also supports `--bluetooth` (run with
-  `sudo`) to disable Bluetooth USB autosuspend (`btusb` + `udev`) and BLE
-  address rotation (`Privacy=off`, `FastConnectable=true`) so wireless gamepads
-  reconnect reliably after long idle periods.
+- `tools/setup-power-performance.py` & `tools/bt-watchdog.py` — disables
+  suspend and power-saving throttles in Steam Game Mode and KDE, installs the
+  native 20-minute ambient wallpaper screensaver (`meu-console-ambient`) with
+  2-hour blackout, configures 2-hour display-off in KDE, and installs a
+  user-session Bluetooth watchdog (`meu-console-bt-watchdog.service`) that
+  automatically clears BlueZ BLE HOGP reconnect stalls (`bt_uhid_input: Invalid
+  argument`) and idle-disconnect states without disrupting active devices. Also
+  supports `--bluetooth` (run with `sudo`) to disable Bluetooth USB autosuspend
+  (`btusb` + `udev`) and BLE address rotation (`Privacy=off`,
+  `FastConnectable=true`).
 
 ## Organizing ROMs and BIOS files (manual or AI-assisted)
 

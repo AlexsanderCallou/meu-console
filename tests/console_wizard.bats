@@ -5,19 +5,22 @@ setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
 @test "wizard_console records key console fields non-interactively" {
   wizard_console
   recipe_write
-  grep -q '^emulation_frontend=emudeck' "$RECIPE_PATH"
-  grep -q '^media_center=kodi' "$RECIPE_PATH"
+  grep -q '^emulation_frontend=es-de' "$RECIPE_PATH"
+  grep -q '^media_center=none' "$RECIPE_PATH"
+  grep -q '^child_profile=no' "$RECIPE_PATH"
   grep -q '^roms_path=' "$RECIPE_PATH"
   grep -q '^streaming_services=' "$RECIPE_PATH"
 }
 
-@test "wizard_console records media_library_path when Kodi is enabled" {
+@test "wizard_console records media_library_path when Kodi is explicitly enabled" {
+  recipe_set media_center kodi
   wizard_console
   [ "$(recipe_get media_center)" = kodi ]
   [ -n "$(recipe_get media_library_path)" ]
 }
 
-@test "wizard_console records child profile path and schedule when enabled" {
+@test "wizard_console records child profile path and schedule when explicitly enabled" {
+  recipe_set child_profile yes
   wizard_console
   [ "$(recipe_get child_profile)" = yes ]
   [ -n "$(recipe_get child_library_path)" ]

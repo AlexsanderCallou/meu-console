@@ -9,16 +9,34 @@ setup() { setup_isolated; }
   [ -s "$XDG_CONFIG_HOME/meu-console/receita.conf" ]
 }
 
-@test "main console phase runs and mentions Kids profile in summary" {
+@test "main default apply skips Kodi and child profile while local media is deferred" {
+  run "$REPO/meu-console.sh" --apply
+  [ "$status" -eq 0 ]
+  [ ! -e "$HOME/.var/app/tv.kodi.Kodi/data/userdata/sources.xml" ]
+  [ ! -e "$HOME/.var/app/tv.kodi.Kodi/data/userdata/profiles.xml" ]
+  [ ! -e "$HOME/.config/systemd/user/meu-console-child.timer" ]
+  grep -q '^child_profile=no$' "$XDG_CONFIG_HOME/meu-console/receita.conf"
+  ! stub_log_of flatpak | grep -q 'tv.kodi.Kodi'
+}
+
+@test "main with Kodi opted-in creates local sources.xml and Kids profile under tv.kodi.Kodi data/userdata" {
+  mkdir -p "$XDG_CONFIG_HOME/meu-console"
+  printf 'media_center=kodi\nchild_profile=yes\n' > "$XDG_CONFIG_HOME/meu-console/receita.conf"
   run "$REPO/meu-console.sh" --apply
   [ "$status" -eq 0 ]
   [[ "$output" == *Kids* ]]
+  [ -f "$HOME/.var/app/tv.kodi.Kodi/data/userdata/sources.xml" ]
+  [ -f "$HOME/.var/app/tv.kodi.Kodi/data/userdata/profiles.xml" ]
+  [ -f "$HOME/.var/app/tv.kodi.Kodi/data/userdata/profiles/Kids/sources.xml" ]
 }
 
-@test "main with Kodi creates local sources.xml under tv.kodi.Kodi data/userdata" {
+@test "main reports a pending note if child_profile=yes is saved without an active media center" {
+  mkdir -p "$XDG_CONFIG_HOME/meu-console"
+  printf 'media_center=none\nchild_profile=yes\n' > "$XDG_CONFIG_HOME/meu-console/receita.conf"
   run "$REPO/meu-console.sh" --apply
   [ "$status" -eq 0 ]
-  [ -f "$HOME/.var/app/tv.kodi.Kodi/data/userdata/sources.xml" ]
+  [[ "$output" == *"no local media center is active"* ]]
+  [ ! -e "$HOME/.var/app/tv.kodi.Kodi/data/userdata/profiles.xml" ]
 }
 
 @test "main installs Stremio only once during full apply" {
@@ -60,10 +78,10 @@ setup() { setup_isolated; }
   local stdout_file="$BATS_TEST_TMPDIR/plan.out"
   "$REPO/meu-console.sh" >"$stdout_file" 2>/dev/null
   grep -q '^== Proposed console selections ==$' "$stdout_file"
-  grep -q '^media_center=kodi$' "$stdout_file"
+  grep -q '^media_center=none$' "$stdout_file"
   local hdr_line val_line
   hdr_line="$(grep -n '^== Proposed console selections ==$' "$stdout_file" | cut -d: -f1)"
-  val_line="$(grep -n '^media_center=kodi$' "$stdout_file" | cut -d: -f1)"
+  val_line="$(grep -n '^media_center=none$' "$stdout_file" | cut -d: -f1)"
   [ "$hdr_line" -lt "$val_line" ]
   [ ! -e "$XDG_CONFIG_HOME/meu-console" ]
   [ ! -e "$HOME/.var/app" ]
@@ -127,13 +145,27 @@ EOF
 open("$marker", "a").write("power\n")
 EOF
   recipe_init "$BATS_TEST_TMPDIR/r.conf"
+  recipe_set media_center none
   recipe_set roms_path "/var/mnt/custom-roms"
-  MC_TOOLS_DIR="$fake_tools" INTERACTIVE=1 run_companion_tools <<<$'y\ny\ny\ny\ny\n'
+  MC_TOOLS_DIR="$fake_tools" INTERACTIVE=1 run_companion_tools <<<$'y\ny\ny\ny\n'
   grep -qxF "streaming" "$marker"
-  grep -qxF "kodi" "$marker"
+  ! grep -qxF "kodi" "$marker"
   grep -qxF "emulation:--roms-root /var/mnt/custom-roms --non-interactive" "$marker"
   grep -qxF "decky" "$marker"
   grep -qxF "power" "$marker"
+}
+
+@test "run_companion_tools offers Kodi streaming script only when media_center is kodi" {
+  local fake_tools="$BATS_TEST_TMPDIR/tools"
+  local marker="$BATS_TEST_TMPDIR/ran.log"
+  mkdir -p "$fake_tools"
+  cat > "$fake_tools/setup-kodi-streaming.py" <<EOF
+open("$marker", "a").write("kodi\n")
+EOF
+  recipe_init "$BATS_TEST_TMPDIR/r.conf"
+  recipe_set media_center kodi
+  MC_TOOLS_DIR="$fake_tools" INTERACTIVE=1 run_companion_tools <<<$'y\n'
+  grep -qxF "kodi" "$marker"
 }
 
 @test "run_companion_tools skips cleanly without pending notes when tools directory is absent" {

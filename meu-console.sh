@@ -3,8 +3,8 @@
 # console and living-room media hub. Part of the open-source meu-* family.
 #
 # Foundation (base CLI, LAN-only SSH + mDNS, optional AI assistant, recipe) +
-# console phase (Game Mode hub, Kodi local library, child profile, streaming,
-# emulation, app catalog, and optional companion tools). Target: bazzite-deck-nvidia.
+# console phase (Game Mode hub, streaming, emulation, app catalog, optional
+# deferred Kodi/child profile, and companion tools). Target: bazzite-deck-nvidia.
 #
 # Conventions: single entry point, idempotent, no secrets, prompt-driven
 # (Enter = default, <=3 choices), *.bak-<timestamp> backups, never forces reboot.
@@ -29,11 +29,11 @@ KODI_FLATPAK_ID="tv.kodi.Kodi"
 
 # Streaming catalog (forkers: edit freely). Order matches the wizard order.
 # Services with STREAMING_FLATPAK install as native Flathub apps; services with
+# STREAMING_EXTERNAL_FLATPAK use official release Flatpak bundles; services with
 # STREAMING_URL generate isolated fullscreen browser launchers (1080p/L3).
 STREAMING_SERVICES=(netflix disneyplus max primevideo globoplay clarotvplus \
   appletvplus paramountplus plutotv crunchyroll youtube stremio)
 declare -gA STREAMING_URL=(
-  [netflix]="https://www.netflix.com"
   [disneyplus]="https://www.disneyplus.com"
   [max]="https://www.hbomax.com/br/pt"
   [primevideo]="https://www.primevideo.com"
@@ -50,10 +50,14 @@ declare -gA STREAMING_LABEL=(
   [appletvplus]="Apple TV+" [paramountplus]="Paramount+" [plutotv]="Pluto TV"
   [crunchyroll]="Crunchyroll" [youtube]="YouTube" [stremio]="Stremio"
 )
-# Flathub Flatpak IDs for services with a native Linux client.
+# Flathub Flatpak IDs for services with a native Linux client on Flathub.
 declare -gA STREAMING_FLATPAK=(
   [youtube]="rocks.shy.VacuumTube"
   [stremio]="com.stremio.Stremio"
+)
+# Native Flatpak IDs distributed via official release bundles (not on Flathub).
+declare -gA STREAMING_EXTERNAL_FLATPAK=(
+  [netflix]="io.vacuumflix.Vacuumflix"
 )
 
 # Opt-in app catalog (default = off; forkers: edit freely).
@@ -745,23 +749,32 @@ kodi_local_library() {
 }
 
 # ---------------------------------------------------------------------------
-# Console phase — emulation (EmuDeck + user-owned ROM library; no piracy)
+# Console phase — emulation (ES-DE/RetroArch/PCSX2 or EmuDeck; no piracy)
 # ---------------------------------------------------------------------------
 # Suggest the largest external/secondary mount point for user ROM storage.
 detect_roms_mount() {
   local m
   m="$(df -P 2>/dev/null \
-        | awk 'NR>1 && $6 ~ /^\/(mnt|run\/media|media)\// {print $4, $6}' \
+        | awk 'NR>1 && $6 ~ /^\/(var\/mnt|mnt|run\/media|media)\// {print $4, $6}' \
         | sort -rn | head -1 | awk '{print $2}')"
-  printf '%s\n' "${m:-/mnt/roms}"
+  printf '%s\n' "${m:-/var/mnt/roms}"
 }
 
-# Launch Bazzite's EmuDeck installer (points only to user-owned ROMs; downloads no content).
+# Launch Bazzite's EmuDeck installer or hand off ES-DE setup to tools/setup-emulation.py.
 install_emulation() {
   section "Emulation"
-  local fe roms; fe="$(recipe_get emulation_frontend || true)"; roms="$(recipe_get roms_path || true)"
+  local fe roms tools_dir
+  fe="$(recipe_get emulation_frontend || true)"; roms="$(recipe_get roms_path || true)"
   if [[ "$fe" != emudeck ]]; then
-    log_info "Set up the '${fe:-none}' emulation frontend manually."
+    if [[ "$fe" == es-de ]]; then
+      log_info "ES-DE + RetroArch + PCSX2 is configured via tools/setup-emulation.py."
+      tools_dir="$(resolve_tools_dir)"
+      if [[ -z "$tools_dir" || ! -f "$tools_dir/setup-emulation.py" ]]; then
+        pending "Emulation: run python3 tools/setup-emulation.py${roms:+ --roms-root \"$roms\"} from a full repository checkout."
+      fi
+    else
+      log_info "Set up the '${fe:-none}' emulation frontend manually."
+    fi
     return 0
   fi
   if ! ask_yes_no "Run EmuDeck setup now?" y; then
@@ -784,7 +797,7 @@ setup_streaming() {
   section "Streaming"
   local csv; csv="$(recipe_get streaming_services || true)"
   [[ -n "$csv" ]] || { log_info "No streaming services selected."; return 0; }
-  local svcs svc label launcher need_browser=0
+  local svcs svc label launcher ext_id need_browser=0
   IFS=',' read -ra svcs <<< "$csv"
   for svc in "${svcs[@]}"; do
     [[ -n "$svc" ]] || continue
@@ -794,6 +807,13 @@ setup_streaming() {
         add_flatpak_shortcut "$label" "${STREAMING_FLATPAK[$svc]}" "Streaming"
       else
         pending "Streaming: Flatpak install failed for $label (${STREAMING_FLATPAK[$svc]})."
+      fi
+    elif [[ -n "${STREAMING_EXTERNAL_FLATPAK[$svc]:-}" ]]; then
+      ext_id="${STREAMING_EXTERNAL_FLATPAK[$svc]}"
+      if flatpak list --app --columns=application 2>/dev/null | grep -qxF "$ext_id"; then
+        add_flatpak_shortcut "$label" "$ext_id" "Streaming"
+      else
+        pending "Streaming: install $label ($ext_id) from its official Flatpak release bundle and rerun setup."
       fi
     elif [[ -n "${STREAMING_URL[$svc]:-}" ]]; then
       launcher="$(make_app_launcher "$label" "${STREAMING_URL[$svc]}")"
@@ -946,18 +966,18 @@ wizard_console() {
   recipe_set roms_path "$roms"
 
   local emu def_emu=1
-  [[ "$(recipe_get emulation_frontend)" == es-de ]] && def_emu=2
+  [[ "$(recipe_get emulation_frontend || true)" == emudeck ]] && def_emu=2
   emu="$(ask_choice "Emulation frontend" "$def_emu" \
-    "EmuDeck (recommended)" "ES-DE + RetroArch")"
-  case "$emu" in ES-DE*) emu=es-de ;; *) emu=emudeck ;; esac
+    "ES-DE + RetroArch + PCSX2 (recommended)" "EmuDeck")"
+  case "$emu" in EmuDeck*) emu=emudeck ;; *) emu=es-de ;; esac
   recipe_set emulation_frontend "$emu"
 
-  # Media center (local movie/TV library)
+  # Media center (deferred by default while local media architecture is evaluated)
   local mc def_mc=1
-  [[ "$(recipe_get media_center)" == none ]] && def_mc=2
+  [[ "$(recipe_get media_center || true)" == kodi ]] && def_mc=2
   mc="$(ask_choice "Media center for your local library" "$def_mc" \
-    "Kodi (recommended)" "None")"
-  case "$mc" in None*) mc=none ;; *) mc=kodi ;; esac
+    "None (default — local media under evaluation)" "Kodi (optional)")"
+  case "$mc" in Kodi*) mc=kodi ;; *) mc=none ;; esac
   recipe_set media_center "$mc"
 
   # Local media directory for Kodi
@@ -995,8 +1015,8 @@ wizard_console() {
   done
   recipe_set store_apps "$(IFS=,; printf '%s' "${apps[*]:-}")"
 
-  default=y
-  if [[ "$(recipe_get child_profile || true)" == no ]]; then default=n; fi
+  default=n
+  if [[ "$(recipe_get child_profile || true)" == yes ]]; then default=y; fi
   if ask_yes_no "Create a child profile?" "$default"; then
     recipe_set child_profile yes
     local kids; kids="$(ask_text "Approved video library path for the child profile" \
@@ -1080,6 +1100,12 @@ run_companion_tools() {
   for entry in "${entries[@]}"; do
     script_name="${entry%%|*}"
     prompt="${entry#*|}"
+    if [[ "$script_name" == "setup-kodi-streaming.py" && "$(recipe_get media_center || true)" != kodi ]]; then
+      continue
+    fi
+    if [[ "$script_name" == "setup-emulation.py" && "$(recipe_get emulation_frontend || true)" == emudeck ]]; then
+      continue
+    fi
     script_path="$tools_dir/$script_name"
     [[ -f "$script_path" ]] || continue
     if ask_yes_no "$prompt" n; then
@@ -1183,13 +1209,17 @@ main() {
 
   # Apply the recorded console choices.
   install_media_center
-  if [[ "$(recipe_get child_profile || true)" == yes && "$(recipe_get media_center || true)" == kodi ]]; then
-    kodi_child_profile "$(recipe_get child_library_path || true)"
-    child_mode_notes
-    local ts te
-    ts="$(recipe_get child_time_start || true)"
-    te="$(recipe_get child_time_end || true)"
-    if [[ -n "$ts" && -n "$te" ]]; then setup_child_schedule "$ts" "$te"; fi
+  if [[ "$(recipe_get child_profile || true)" == yes ]]; then
+    if [[ "$(recipe_get media_center || true)" == kodi ]]; then
+      kodi_child_profile "$(recipe_get child_library_path || true)"
+      child_mode_notes
+      local ts te
+      ts="$(recipe_get child_time_start || true)"
+      te="$(recipe_get child_time_end || true)"
+      if [[ -n "$ts" && -n "$te" ]]; then setup_child_schedule "$ts" "$te"; fi
+    else
+      pending "Child profile is enabled in the recipe, but no local media center is active (media_center=$(recipe_get media_center || echo none)); configure it once the local media solution is selected."
+    fi
   fi
   setup_streaming
   install_emulation

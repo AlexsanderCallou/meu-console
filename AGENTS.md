@@ -46,9 +46,10 @@ media hub operated with a gamepad.
   baseline exception to `src/`, following `meu-*` conventions). Supports
   `--plan` (default, read-only), `--apply`, `--help`, and `bash -s` stdin runs.
 - `tools/` — optional idempotent companion Python scripts and theme assets
-  validated on Bazzite (Steam streaming + controller layouts, Kodi legitimate
-  streaming add-ons, Decky CSS Loader `meu-console TV` theme, full-performance
-  power and ambient screensaver settings).
+  validated on Bazzite (Steam streaming with native Vacuumflix/VacuumTube/Stremio
+  + controller layouts, ES-DE/RetroArch/PCSX2 emulation setup, Decky CSS Loader
+  `meu-console TV` theme, full-performance power + ambient screensaver +
+  Bluetooth watchdog, and deferred/opt-in Kodi streaming add-ons).
 - `tests/` — Bats test suite with isolated host stubs (`tests/bin/`,
   `tests/fix/`).
 - `ai/memory/CONTEXT.md` — continuity handoff (current state, pending items,

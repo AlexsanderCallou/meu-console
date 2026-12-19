@@ -26,13 +26,18 @@ also supported. Prompts, logs, and documentation use US English.
 `--apply` writes the recipe (`~/.config/meu-console/receita.conf`) and applies
 the selected setup steps:
 
-- Installs user-scope Flathub applications (`tv.kodi.Kodi`,
-  `rocks.shy.VacuumTube`, `com.stremio.Stremio`, and opt-in catalog apps).
-- Configures Kodi local library and optional Kids profile under
-  `~/.var/app/tv.kodi.Kodi/data/userdata` without overwriting existing files.
-- Launches EmuDeck via `ujust get-emudeck install` when selected.
+- Installs user-scope Flathub applications (`rocks.shy.VacuumTube`,
+  `com.stremio.Stremio`, and opt-in catalog apps) and links Netflix to the
+  native `io.vacuumflix.Vacuumflix` Flatpak release bundle when installed.
+- Keeps local media center (`media_center=none`) and child profile
+  (`child_profile=no`) deferred by default while the local media / child-profile
+  architecture is under re-evaluation; Kodi (`tv.kodi.Kodi`) remains available
+  as an explicit opt-in without overwriting existing userdata files.
+- Defaults emulation to **ES-DE + RetroArch + PCSX2** (via
+  `tools/setup-emulation.py` with `/var/mnt/roms` detection); EmuDeck
+  (`ujust get-emudeck install`) remains available as an alternative.
 - Generates isolated fullscreen browser launchers (preferring Flathub Google
-  Chrome) for web streaming services.
+  Chrome) for the 9 web streaming services.
 - Prompts interactively before changing network/LAN-SSH/mDNS settings (skipped
   over SSH) or running optional companion scripts in `tools/`.
 
@@ -49,9 +54,10 @@ directly on Bazzite):
   writes per-device Steam Input mouse layouts
   (`tools/steam-streaming-controller.vdf`) for web/mouse apps while keeping
   native gamepad apps untouched.
-- `tools/setup-kodi-streaming.py` — installs and enables legitimate subscription
-  streaming add-ons in Flatpak Kodi (`tv.kodi.Kodi`) without overwriting
-  existing profiles or local media sources.
+- `tools/setup-kodi-streaming.py` — *(optional / deferred)* installs and enables
+  legitimate subscription streaming add-ons in Flatpak Kodi (`tv.kodi.Kodi`)
+  without overwriting existing profiles or local media sources; only offered by
+  `meu-console.sh` when `media_center=kodi` is explicitly chosen.
 - `tools/setup-emulation.py` — installs and configures **ES-DE** (official
   Linux x64 AppImage), **RetroArch** (`org.libretro.RetroArch` + `Mesen`,
   `FCEUmm`, `Snes9x` with `crt-guest-advanced.slangp` 4K CRT shader, and
@@ -117,17 +123,21 @@ as modifier to avoid conflicts with `L3`/`R3` in PS1/PS2 games):
 
 ## Validation status
 
-Bats exercises the Bash orchestrator with simulated system commands. The
-following require validation on the target console:
+Bats exercises the Bash orchestrator and companion tools with isolated stubs.
+The reference console runs Bazzite (`bazzite-deck-nvidia`) with Steam Gaming
+Mode, 12 streaming shortcuts (native Vacuumflix, VacuumTube, Stremio + 9
+isolated Chrome apps), ES-DE + RetroArch + PCSX2, Decky CSS Loader
+(`meu-console TV`), ambient screensaver, and the Bluetooth watchdog active.
+The following remain to complete living-room acceptance validation:
 
-- Boot into Gaming Mode, HDMI display and audio, controller reconnection, and a
-  complete game launch.
-- Steam shortcuts, collections, and per-app streaming sign-in, 1080p playback,
-  and controller navigation.
-- Existing Kodi profiles and libraries, plus approved access from the child
-  profile (the schedule check currently only reports times outside the window).
-- LAN-only SSH using a key, mDNS, and Ethernet-to-Wi-Fi failover. Retain local
-  access while testing network changes.
+- 4K living-room TV check across NES, SNES, PS1 (`SwanStation` +
+  `crt-guest-advanced-hd`), and PS2 (`PCSX2` 4x Vulkan + Widescreen/Anti-Blur +
+  formatted Folder Memory Cards) games.
+- Per-app streaming sign-in, 1080p playback, and controller navigation check.
+- Local media and child-profile solution (Kodi and Jellyfin are currently
+  removed from the target console pending architecture selection).
+- LAN-only SSH key auth, mDNS, and Ethernet-to-Wi-Fi failover while retaining
+  local access.
 
 ## Development
 

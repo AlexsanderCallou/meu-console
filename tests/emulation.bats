@@ -2,9 +2,21 @@
 load helpers
 setup() { setup_isolated; recipe_init "$BATS_TEST_TMPDIR/r.conf"; }
 
-@test "detect_roms_mount returns a path with fallback" {
+@test "detect_roms_mount selects the largest /var/mnt or /mnt mount and falls back to /var/mnt/roms" {
+  df() {
+    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
+    printf '/dev/sdb1 200000 100000 100000 50%% /mnt/small\n'
+    printf '/dev/sda1 400000 100000 300000 25%% /var/mnt/games\n'
+  }
   run detect_roms_mount
-  [ -n "$output" ]
+  [ "$output" = "/var/mnt/games" ]
+
+  df() {
+    printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n'
+    printf '/dev/nvme0n1p1 400000 100000 300000 25%% /\n'
+  }
+  run detect_roms_mount
+  [ "$output" = "/var/mnt/roms" ]
 }
 
 @test "install_emulation invokes ujust get-emudeck install without downloading ROMs or BIOS" {

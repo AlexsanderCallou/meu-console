@@ -15,23 +15,25 @@
   - Default run (`--plan`) is a read-only preview printed in order on stdout;
     `--apply` writes the recipe and runs setup. Works both as a local file and
     when piped via `bash -s`.
-  - Uses Flathub Kodi `tv.kodi.Kodi` with userdata at
-    `~/.var/app/tv.kodi.Kodi/data/userdata`, installs Flatpaks in `--user`
-    scope, invokes `ujust get-emudeck install` for EmuDeck, removes duplicate
-    Stremio installation, generates safely quoted fullscreen Chrome-first web
-    launchers with isolated profiles, installs YouTube (`rocks.shy.VacuumTube`)
-    and Stremio (`com.stremio.Stremio`) as native Flatpaks, and offers opt-in
-    execution of sibling `tools/` scripts (skipped in unattended runs).
+  - Aligned with the validated Bazzite target console as reference: defaults to
+    `emulation_frontend=es-de` (with `/var/mnt/roms` detection),
+    `media_center=none`, and `child_profile=no` (Kodi and Jellyfin stay out
+    until further notice; Kodi remains opt-in only). Installs user-scope
+    Flathub apps (`rocks.shy.VacuumTube`, `com.stremio.Stremio`), maps Netflix
+    to native `io.vacuumflix.Vacuumflix` (official release Flatpak bundle, not
+    Flathub), generates safely quoted fullscreen Chrome-first launchers for the
+    9 web streaming services, and offers opt-in execution of sibling `tools/`
+    scripts (skipping `setup-kodi-streaming.py` unless `media_center=kodi`).
 - **Validated companion tools (`tools/`):**
   - `tools/register-steam-streaming.py` + `tools/steam-streaming-controller.vdf`:
     registers 12 streaming apps in Steam (9 isolated Chrome web apps + native
-    VacuumTube, Vacuumflix, and Stremio) and installs the offline v3 Web Browser
+    Vacuumflix, VacuumTube, and Stremio) and installs the offline v3 Web Browser
     Steam Input layout across all 10 mouse-mode apps using per-device IDs
     (`<device-id>.vdf`) and `controller_*.vdf`, keeping native gamepad apps and
     games untouched.
-  - `tools/setup-kodi-streaming.py`: idempotently installs and enables 22
-    legitimate subscription streaming add-ons in Flatpak Kodi (`tv.kodi.Kodi`)
-    while preserving existing profiles (`Owner`/`Kids`) and local media sources.
+  - `tools/setup-kodi-streaming.py` *(deferred / opt-in)*: idempotently installs
+    and enables legitimate subscription streaming add-ons in Flatpak Kodi
+    (`tv.kodi.Kodi`) while preserving existing profiles and local media sources.
   - `tools/setup-emulation.py`: idempotently installs and configures **ES-DE**
     (official Linux x64 AppImage with checksum verification, readable default
     theme), **RetroArch** (`org.libretro.RetroArch` with `glcore`, `wayland`
@@ -62,27 +64,40 @@
     `sudo python3 tools/setup-power-performance.py --bluetooth` to disable USB
     Bluetooth autosuspend (`btusb` + `udev`) and BLE privacy rotation
     (`Privacy=off`, `FastConnectable=true`).
+- **Target console audit & cleanup (2026-12-18):**
+  - Verified byte-for-byte parity between the repository and target console for
+    `tools/bt-watchdog.py`, `tools/meu-console-tv-theme/*`, and
+    `tools/steam-streaming-controller.vdf` (installed as `controller-layout.vdf`
+    on target), plus 13 clean Steam shortcuts (12 streaming + `Emulators`),
+    active `meu-console-bt-watchdog.service`, `throughput-performance-bazzite`,
+    and zero failed systemd units.
+  - Stopped two orphaned `org.jellyfin.JellyfinDesktop` transient Flatpak scopes
+    and removed leftover `~/.var/app/tv.kodi.Kodi`, `~/.var/app/com.google.ChromeDev`,
+    obsolete `prototype`/`meu-console-home-preview.desktop`, empty `~/AppDir`,
+    and stale `.desktop.bak-*` clutter in `~/.local/share/applications/`.
 - **Launcher decision:** Steam Gaming Mode is the approved primary launcher.
   OpenGamepadUI and a potential Flex Launcher fork remain fallback candidates
   only if Steam fails acceptance testing.
-- **Public/private split:** `AGENTS.md` is now sanitized and versioned in the
-  public repo; personal hardware specs and legacy research/planning docs live in
+- **Public/private split:** `AGENTS.md` is sanitized and versioned in the public
+  repo; personal hardware specs and legacy research/planning docs live in
   `meu-console-priv`.
 
 ## Pending items
 
 - Complete living-room 4K TV validation of NES, SNES, PS1 (`SwanStation` +
-  `crt-guest-advanced-hd`), and PS2 (`PCSX2` 4x Vulkan + Widescreen/Anti-Blur)
-  games, plus per-app streaming sign-in and 1080p playback checks.
+  `crt-guest-advanced-hd`), and PS2 (`PCSX2` 4x Vulkan + Widescreen/Anti-Blur +
+  formatted Folder Memory Cards) games, plus per-app streaming sign-in and 1080p
+  playback checks.
+- Re-evaluate the local media / child-profile architecture after owner research
+  (Kodi and Jellyfin were both removed from the target console; local Kids video
+  files remain on disk under `/var/mnt/roms/videos/kids/`).
 - Backlog: evaluate building a dedicated artwork scraper tool (e.g., ScreenScraper
   / TheGamesDB) for future consoles/titles.
 - Validate LAN-only SSH key auth and Ethernet-to-Wi-Fi failover on the target
   while retaining local console access.
-- Validate Steam Families / parental controls and real Game Mode schedule
-  enforcement (current `child-enforce.sh` only logs outside-window times).
 
 ## Next action
 
-- Connect the console to the living-room 4K TV (with Game Mode enabled on the
-  HDMI input) and run a final end-to-end gamepad test across Steam, streaming,
-  Kodi, and ES-DE.
+- Wait for the owner's decision on the local media and child-profile approach
+  after independent research; the console remains clean for Steam games,
+  emulation (ES-DE), and streaming apps.

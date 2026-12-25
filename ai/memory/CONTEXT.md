@@ -152,19 +152,21 @@
   gamescope-session-plus@ogui-steam.service` alone did **not** reliably kill
   Steam this time (it respawns via `bazzite-steam`); a graceful `steam -shutdown`
   after the stop cleared it, then the edit + session restart worked.
-- **Leftover V1 Decky audio plugin still installed** at
-  `~/homebrew/plugins/meu-console` (root-owned). It could not be removed over
-  SSH (no passwordless sudo on the console). A ready removal script was left at
-  `~/remove-meu-console-decky.sh`; the owner runs `bash ~/remove-meu-console-decky.sh`
-  once (it prompts for the sudo password, moves the plugin to a backup, restarts
-  `plugin_loader`).
+- **V1 Decky audio plugin removed (2026-12-25, confirmed live).** The owner ran
+  `~/remove-meu-console-decky.sh` (it needed sudo — the console has **no
+  passwordless sudo**, so it could not be done over SSH). `~/homebrew/plugins/`
+  now holds only `SDH-CssLoader` and `Steamcord`; the old plugin is backed up at
+  `~/.local/share/meu-console/.decky-removed-20261225-153908`; `plugin_loader`
+  is active. No custom meu-console audio code remains on the console.
 
 ## Next action
 
-- Audio + artwork cleanup done; the `meu-console` app-store tile is installed and
-  verified on the console (needs an on-console visual/controller/launch look).
-- **Owner, one line when back:** `bash ~/remove-meu-console-decky.sh` (removes the
-  old V1 audio Decky plugin — the only step that needs sudo).
+- Audio pivot + artwork + app-store rebuild + Decky cleanup are **all done and
+  owner-approved** (console + repo). The owner confirmed the `meu-console`
+  app-store tile looks and works right on-screen.
+- **Next phase:** the owner is validating the whole system first, then wants to
+  **evolve `meu-console`** (grow the app-store / console experience). No specific
+  tasks defined yet — brainstorm the direction when they return to it.
 - The branch `2026-12-25-audio-reset-mic-priority` is pushed to GitHub (origin).
   Merging it to `main`, or opening a PR, is still owner-gated.
 - Wait for the owner's decision on the local media and child-profile approach

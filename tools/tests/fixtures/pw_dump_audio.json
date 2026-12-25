@@ -1,0 +1,47 @@
+[
+  {
+    "id": 40,
+    "type": "PipeWire:Interface:Device",
+    "info": { "props": { "device.name": "alsa_card.usb-Headset" } }
+  },
+  {
+    "id": 50,
+    "type": "PipeWire:Interface:Node",
+    "info": { "props": {
+      "media.class": "Audio/Sink",
+      "node.name": "alsa_output.usb-Headset.analog-stereo",
+      "device.id": 40,
+      "node.description": "Headset Output"
+    } }
+  },
+  {
+    "id": 51,
+    "type": "PipeWire:Interface:Node",
+    "info": { "props": {
+      "media.class": "Audio/Source",
+      "node.name": "alsa_input.usb-Headset.mono-fallback",
+      "device.id": 40,
+      "node.description": "Headset Microphone"
+    } }
+  },
+  {
+    "id": 52,
+    "type": "PipeWire:Interface:Node",
+    "info": { "props": {
+      "media.class": "Audio/Source",
+      "node.name": "alsa_input.usb-CheapKeyboard.mono-fallback",
+      "device.id": 41,
+      "node.description": "Keyboard Microphone"
+    } }
+  },
+  {
+    "id": 53,
+    "type": "PipeWire:Interface:Node",
+    "info": { "props": {
+      "media.class": "Audio/Sink",
+      "node.name": "alsa_output.pci-0000_0a_00.1.hdmi-stereo",
+      "device.id": 42,
+      "node.description": "TV (HDMI)"
+    } }
+  }
+]

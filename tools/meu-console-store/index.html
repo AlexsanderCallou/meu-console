@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>meu-console</title>
+<style>
+  /* Visible copy is pt-BR: this is the living-room product UI, mirroring the
+     approved prototype. Code and comments stay en-US. */
+  :root{
+    --bg0:#0b0f14; --bg1:#121922;
+    --glass:rgba(255,255,255,.045);
+    --glass-strong:rgba(255,255,255,.08);
+    --line:rgba(255,255,255,.09);
+    --txt:#eaf0f6; --txt-dim:#9aa7b4; --txt-faint:#5f6b78;
+    --accent:#3a9bff; --accent-ink:#042540;
+    --focus:0 0 0 3px rgba(58,155,255,.9), 0 0 32px rgba(58,155,255,.35);
+    --radius:20px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; font-family:"Segoe UI",system-ui,-apple-system,sans-serif;
+    color:var(--txt); overflow:hidden;
+    background:
+      radial-gradient(1200px 700px at 80% -10%, #16303a 0%, transparent 55%),
+      radial-gradient(900px 600px at -10% 110%, #1b2140 0%, transparent 50%),
+      linear-gradient(160deg,var(--bg0),var(--bg1));
+  }
+  .app{height:100vh; display:grid; grid-template-rows:auto 1fr auto;}
+
+  .topbar{display:flex; align-items:center; gap:18px; padding:26px 46px 16px;}
+  .brand{display:flex; align-items:center; gap:12px; font-weight:700; letter-spacing:.5px; font-size:24px}
+  .brand .dot{width:14px;height:14px;border-radius:50%;background:var(--accent); box-shadow:0 0 18px var(--accent)}
+  .brand b{color:var(--accent)}
+  .topbar .spacer{flex:1}
+  .pill{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--txt-dim);
+    background:var(--glass);border:1px solid var(--line);padding:8px 14px;border-radius:999px}
+  .pill .ico{width:9px;height:9px;border-radius:50%;background:var(--accent)}
+  .clock{font-variant-numeric:tabular-nums;font-size:18px;color:var(--txt)}
+
+  .body{padding:4px 46px 10px; min-height:0; overflow:hidden; display:flex; flex-direction:column}
+  .pane-title{font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--txt-faint);margin:2px 0 16px}
+
+  .storehead{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+  .seg{display:flex;gap:6px;background:var(--glass);border:1px solid var(--line);padding:5px;border-radius:14px}
+  .seg .opt{padding:9px 18px;border-radius:10px;font-size:15px;cursor:pointer;color:var(--txt-dim);
+    outline:none;transition:box-shadow .12s,background .12s,color .12s}
+  .seg .opt[aria-selected="true"]{background:var(--glass-strong);color:var(--txt)}
+  .seg .opt.focus{box-shadow:var(--focus)}
+  .storehead .count{margin-left:auto;color:var(--txt-faint);font-size:14px}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;
+    overflow:auto;padding:4px 6px 4px 0;align-content:start}
+  .grid::-webkit-scrollbar{width:8px}
+  .grid::-webkit-scrollbar-thumb{background:var(--glass-strong);border-radius:8px}
+  .tile{background:var(--glass);border:1px solid var(--line);border-radius:var(--radius);
+    padding:16px;display:flex;flex-direction:column;gap:12px;cursor:pointer;min-height:132px;
+    outline:none;transition:box-shadow .12s, transform .12s, border-color .12s, background .12s}
+  .tile.focus{box-shadow:var(--focus);border-color:var(--accent);transform:translateY(-2px)}
+  .tile .ic{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;
+    font-size:22px;font-weight:700;color:#0b0f14}
+  .tile .nm{font-size:16px;font-weight:600;line-height:1.2}
+  .tile .ty{font-size:11px;letter-spacing:.4px;color:var(--txt-faint);text-transform:uppercase}
+  .tile .foot{margin-top:auto;display:flex;align-items:center;gap:8px}
+  .tile .state{font-size:13px;display:flex;align-items:center;gap:7px;color:var(--accent)}
+  .tile .state .d{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+  .tile .act{margin-left:auto;font-size:12px;color:var(--txt-faint);border:1px solid var(--line);border-radius:8px;padding:3px 9px}
+
+  .footbar{display:flex;align-items:center;gap:26px;padding:16px 46px;border-top:1px solid var(--line);background:rgba(0,0,0,.25)}
+  .hint{display:flex;align-items:center;gap:9px;color:var(--txt-dim);font-size:14px}
+  .glyph{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;color:#0b0f14}
+  .g-a{background:#6ec96e} .g-b{background:#e06a6a}
+  .g-lb,.g-rb{background:var(--glass-strong);color:var(--txt-dim);border:1px solid var(--line);width:auto;padding:0 10px;border-radius:9px}
+  .footbar .right{margin-left:auto;color:var(--txt-faint);font-size:13px}
+
+  .empty{color:var(--txt-faint);font-size:15px;padding:40px 4px}
+  .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);
+    background:rgba(58,155,255,.16);border:1px solid rgba(58,155,255,.45);color:var(--txt);
+    padding:12px 22px;border-radius:999px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand"><span class="dot"></span>meu-<b>console</b></div>
+    <div class="spacer"></div>
+    <div class="pill"><span class="ico"></span> Controle conectado</div>
+    <div class="clock" id="clock">--:--</div>
+  </div>
+
+  <div class="body">
+    <div class="pane-title">Loja — seus apps e serviços</div>
+    <div class="storehead">
+      <div class="seg" id="seg"></div>
+      <div class="count" id="count"></div>
+    </div>
+    <div class="grid" id="grid"></div>
+  </div>
+
+  <div class="footbar">
+    <div class="hint"><span class="glyph g-a">A</span> Abrir</div>
+    <div class="hint"><span class="glyph g-b">B</span> Voltar</div>
+    <div class="hint"><span class="glyph g-lb">LB</span><span class="glyph g-rb">RB</span> Trocar categoria</div>
+    <div class="right" id="buildinfo">meu-console</div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="catalog.js"></script>
+<script>
+// ---------- data ----------
+var CATALOG = (window.MEU_CONSOLE_CATALOG && window.MEU_CONSOLE_CATALOG.items) || [];
+var CAT_ORDER = ['streaming', 'jogos'];
+var CAT_LABEL = { streaming: 'Streaming', jogos: 'Jogos' };
+var cats = CAT_ORDER.filter(function (c) {
+  return CATALOG.some(function (a) { return a.cat === c; });
+});
+if (!cats.length) cats = ['streaming'];
+var currentCat = cats[0];
+
+// ---------- clock ----------
+function tick() {
+  var d = new Date();
+  document.getElementById('clock').textContent =
+    d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+tick(); setInterval(tick, 10000);
+
+// ---------- launch ----------
+var toastEl = document.getElementById('toast');
+var toastTimer = null;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 2200);
+}
+function launch(app) {
+  toast('Abrindo ' + app.name + '…');
+  window.location.href = 'steam://rungameid/' + app.rungameid;
+}
+
+// ---------- segments ----------
+var segEl = document.getElementById('seg');
+function renderSegments() {
+  segEl.innerHTML = '';
+  cats.forEach(function (c) {
+    var o = document.createElement('div');
+    o.className = 'opt focusable';
+    o.dataset.cat = c;
+    o.setAttribute('aria-selected', c === currentCat);
+    o.textContent = CAT_LABEL[c] || c;
+    o.addEventListener('click', function () { setCat(c); });
+    segEl.appendChild(o);
+  });
+}
+function setCat(c) {
+  currentCat = c;
+  segEl.querySelectorAll('.opt').forEach(function (o) {
+    o.setAttribute('aria-selected', o.dataset.cat === c);
+  });
+  renderGrid();
+  focusFirstTile();
+}
+
+// ---------- grid ----------
+var gridEl = document.getElementById('grid');
+function renderGrid() {
+  gridEl.innerHTML = '';
+  var items = CATALOG.filter(function (a) { return a.cat === currentCat; });
+  items.forEach(function (a) {
+    var t = document.createElement('div');
+    t.className = 'tile focusable';
+    t.dataset.id = a.id;
+    var initial = (a.name.replace(/[^A-Za-z0-9]/, '').slice(0, 1) || '?').toUpperCase();
+    t.innerHTML =
+      '<div class="ic" style="background:' + a.color + '">' + initial + '</div>' +
+      '<div><div class="nm">' + a.name + '</div><div class="ty">' + a.type + '</div></div>' +
+      '<div class="foot"><span class="state"><span class="d"></span>Instalado</span>' +
+      '<span class="act">Abrir</span></div>';
+    t.addEventListener('click', function () { launch(a); });
+    gridEl.appendChild(t);
+  });
+  document.getElementById('count').textContent = items.length + ' itens';
+  if (!items.length) {
+    gridEl.innerHTML = '<div class="empty">Nada por aqui ainda.</div>';
+  }
+  rebuildFocus();
+}
+
+// ---------- focus / controller navigation ----------
+var focusItems = [], focusIdx = 0;
+function focusable() {
+  return [].slice.call(document.querySelectorAll('.focusable'))
+    .filter(function (el) { return el.offsetParent !== null; });
+}
+function rebuildFocus() {
+  focusItems = focusable();
+  var cur = document.querySelector('.focus');
+  if (focusItems.indexOf(cur) === -1) setFocus(focusItems[0]);
+}
+function setFocus(el) {
+  if (!el) return;
+  document.querySelectorAll('.focus').forEach(function (x) { x.classList.remove('focus'); });
+  el.classList.add('focus');
+  focusIdx = focusItems.indexOf(el);
+  el.scrollIntoView({ block: 'nearest' });
+}
+function focusFirstTile() {
+  var el = gridEl.querySelector('.tile');
+  if (el) setFocus(el);
+}
+function move(dx, dy) {
+  var cur = focusItems[focusIdx];
+  if (!cur) return setFocus(focusItems[0]);
+  var r = cur.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  var best = null, bestScore = 1e9;
+  focusItems.forEach(function (el) {
+    if (el === cur) return;
+    var b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+    var ddx = bx - cx, ddy = by - cy;
+    if (dx && (ddx > 0 ? 1 : ddx < 0 ? -1 : 0) !== dx) return;
+    if (dy && (ddy > 0 ? 1 : ddy < 0 ? -1 : 0) !== dy) return;
+    var along = dx ? Math.abs(ddx) : Math.abs(ddy);
+    var off = dx ? Math.abs(ddy) : Math.abs(ddx);
+    var score = along + off * 2.2;
+    if (score < bestScore) { bestScore = score; best = el; }
+  });
+  if (best) setFocus(best);
+}
+function activate() {
+  var el = focusItems[focusIdx];
+  if (el) el.click();
+}
+function cycleCat(dir) {
+  var i = cats.indexOf(currentCat);
+  setCat(cats[(i + dir + cats.length) % cats.length]);
+}
+
+document.addEventListener('keydown', function (e) {
+  var k = e.key;
+  if (k === 'ArrowLeft') { move(-1, 0); e.preventDefault(); }
+  else if (k === 'ArrowRight') { move(1, 0); e.preventDefault(); }
+  else if (k === 'ArrowUp') { move(0, -1); e.preventDefault(); }
+  else if (k === 'ArrowDown') { move(0, 1); e.preventDefault(); }
+  else if (k === 'Enter' || k === ' ') { activate(); e.preventDefault(); }
+  else if (k === 'q' || k === 'e' || k === 'Tab') { cycleCat(k === 'q' ? -1 : 1); e.preventDefault(); }
+});
+
+// ---------- gamepad API (dpad + A, LB/RB) ----------
+var gpPrev = {};
+function pollGamepad() {
+  var gps = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (var i = 0; i < gps.length; i++) {
+    var gp = gps[i];
+    if (!gp) continue;
+    var b = gp.buttons.map(function (x) { return x.pressed; });
+    var edge = function (n) { return b[n] && !gpPrev[n]; };
+    if (edge(12)) move(0, -1);
+    if (edge(13)) move(0, 1);
+    if (edge(14)) move(-1, 0);
+    if (edge(15)) move(1, 0);
+    if (edge(0)) activate();
+    if (edge(4)) cycleCat(-1);
+    if (edge(5)) cycleCat(1);
+    gpPrev = b;
+    break;
+  }
+  requestAnimationFrame(pollGamepad);
+}
+requestAnimationFrame(pollGamepad);
+
+// ---------- init ----------
+if (window.MEU_CONSOLE_CATALOG && window.MEU_CONSOLE_CATALOG.generatedAt) {
+  document.getElementById('buildinfo').textContent =
+    'meu-console · ' + CATALOG.length + ' apps';
+}
+renderSegments();
+renderGrid();
+focusFirstTile();
+</script>
+</body>
+</html>

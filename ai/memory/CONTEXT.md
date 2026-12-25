@@ -120,7 +120,9 @@
   stopping `gamescope-session-plus@ogui-steam.service`, rewriting `shortcuts.vdf`
   with a round-trip-verified binary-VDF parser (14→13 entries, meu-console
   dropped, renumbered), then restarting the session (Steam came back; a
-  `.bak-apply-*` restore point was kept). Audio/artwork cleanup is complete.
+  `.bak-apply-*` restore point was kept). It was then **rebuilt (2026-12-25) as
+  the app store** — see below — so the live library again has a `meu-console`
+  tile (14 entries), now with real cover + icon art.
 - **Shortcut artwork ("arte própria") — essentially already done on the console.**
   Live inspection of `userdata/<id>/config/grid/` showed the 11 streaming apps
   **and Paramount+** all have real covers (SteamGridDB), and the Emulators
@@ -129,12 +131,36 @@
   removed (not re-arted). Grid naming convention here: `<unsigned-appid>p.png`
   (portrait "capa"), `<appid>.png`, `_hero`, `_logo`. A reusable meu-console
   brand kit (gamepad concept A: icon 256 + cover 600x900 + Pillow generator)
-  lives in `tools/meu-console-art/` as a future asset if a master meu-console
-  tile is ever wanted. No grid-art installer was built (no current need).
+  lives in `tools/meu-console-art/`. **It is now in use:** the rebuilt
+  `meu-console` app-store tile uses the cover as its `3601921228p.png` capa and
+  the icon as the shortcut icon.
+- **App store (`tools/meu-console-store/`, 2026-12-25):** the `meu-console`
+  non-Steam shortcut is now a controller-first **loja de apps** (the approved
+  prototype, minus the audio section). `index.html` is a dark tile grid,
+  controller-navigable via the Gamepad API, that opens each installed service
+  via `steam://rungameid/<id>`; `catalog.js` is generated from the live
+  `shortcuts.vdf` so it mirrors what is installed; `launcher.sh` serves it on
+  `127.0.0.1` and opens Flatpak Chrome `--app` fullscreen (the proven streaming
+  pattern); `install-store.py` is the idempotent installer (deploys page +
+  launcher, regenerates the catalog, injects/updates the shortcut via the
+  round-trip-verified `shortcuts_vdf.py` codec, places the grid art). Unit-tested
+  (`tests/test_store.py`, 12 tests). **Installed live on the console** and
+  verified present after a Steam restart; the visual/controller/launch behavior
+  itself was not watched (no display over SSH) and needs an on-console look.
+  Visible UI copy is pt-BR (living-room product UI); code/comments en-US.
+- **Leftover V1 Decky audio plugin still installed** at
+  `~/homebrew/plugins/meu-console` (root-owned). It could not be removed over
+  SSH (no passwordless sudo on the console). A ready removal script was left at
+  `~/remove-meu-console-decky.sh`; the owner runs `bash ~/remove-meu-console-decky.sh`
+  once (it prompts for the sudo password, moves the plugin to a backup, restarts
+  `plugin_loader`).
 
 ## Next action
 
-- Audio + artwork cleanup is fully done (console + repo); nothing pending there.
+- Audio + artwork cleanup done; the `meu-console` app-store tile is installed and
+  verified on the console (needs an on-console visual/controller/launch look).
+- **Owner, one line when back:** `bash ~/remove-meu-console-decky.sh` (removes the
+  old V1 audio Decky plugin — the only step that needs sudo).
 - The branch `2026-12-25-audio-reset-mic-priority` is pushed to GitHub (origin).
   Merging it to `main`, or opening a PR, is still owner-gated.
 - Wait for the owner's decision on the local media and child-profile approach

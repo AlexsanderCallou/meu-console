@@ -148,6 +148,10 @@
   verified present after a Steam restart; the visual/controller/launch behavior
   itself was not watched (no display over SSH) and needs an on-console look.
   Visible UI copy is pt-BR (living-room product UI); code/comments en-US.
+  Ops note: for the `shortcuts.vdf` edit, `systemctl --user stop
+  gamescope-session-plus@ogui-steam.service` alone did **not** reliably kill
+  Steam this time (it respawns via `bazzite-steam`); a graceful `steam -shutdown`
+  after the stop cleared it, then the edit + session restart worked.
 - **Leftover V1 Decky audio plugin still installed** at
   `~/homebrew/plugins/meu-console` (root-owned). It could not be removed over
   SSH (no passwordless sudo on the console). A ready removal script was left at

@@ -115,10 +115,12 @@
   that is stronger than the generated one (regex prefer + disables the keyboard
   mic) and is working, so `mic-priority` was deliberately **not** run there;
   the headset soft-mixer drop-in was preserved. The dead audio-shortcut launcher
-  files were moved to `~/.local/share/meu-console/.removed-<ts>/`. Still pending
-  (owner, by hand with the controller — Steam is running, so editing the binary
-  shortcuts.vdf live would not stick): remove the old iconless `meu-console`
-  non-Steam shortcut (Library → gear → Manage → Remove non-Steam game).
+  files were moved to `~/.local/share/meu-console/.removed-<ts>/`. The old
+  iconless `meu-console` non-Steam shortcut was **removed live (2026-12-25)** by
+  stopping `gamescope-session-plus@ogui-steam.service`, rewriting `shortcuts.vdf`
+  with a round-trip-verified binary-VDF parser (14→13 entries, meu-console
+  dropped, renumbered), then restarting the session (Steam came back; a
+  `.bak-apply-*` restore point was kept). Audio/artwork cleanup is complete.
 - **Shortcut artwork ("arte própria") — essentially already done on the console.**
   Live inspection of `userdata/<id>/config/grid/` showed the 11 streaming apps
   **and Paramount+** all have real covers (SteamGridDB), and the Emulators
@@ -132,9 +134,7 @@
 
 ## Next action
 
-- Owner to remove the dead `meu-console` non-Steam tile with the controller
-  (Library → gear → Manage → Remove non-Steam game). That is the last step of
-  the audio/artwork cleanup; everything else is done.
+- Audio + artwork cleanup is fully done (console + repo); nothing pending there.
 - The branch `2026-12-25-audio-reset-mic-priority` is pushed to GitHub (origin).
   Merging it to `main`, or opening a PR, is still owner-gated.
 - Wait for the owner's decision on the local media and child-profile approach

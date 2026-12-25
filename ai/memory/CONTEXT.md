@@ -81,6 +81,20 @@
 - **Public/private split:** `AGENTS.md` is sanitized and versioned in the public
   repo; personal hardware specs and legacy research/planning docs live in
   `meu-console-priv`.
+- **Audio (2026-12-25 pivot):** the custom audio router is **abandoned** —
+  SteamCord (the Steam Discord client) already does per-app output selection and
+  preference, so `meu-console` does not own audio routing. All router work
+  (V1 daemon + V2 on-demand router, 27 commits) stays parked, unmerged, on the
+  branch `2026-12-24-decky-audio-plugin`; `main` has no audio code. The only
+  kept audio behavior is a correction tool, `tools/fix-audio.py` (standalone,
+  idempotent, `--plan`/`--apply`): `reset` removes the V1 daemon/router
+  leftovers (unit, install dir, saved state, `53-*` drop-ins) while keeping
+  the headset soft-mixer drop-in; `mic-priority` detects the headset mic
+  device-agnostically (the `Audio/Source` whose card also exposes an
+  `Audio/Sink`) and writes a WirePlumber priority drop-in so the cheap USB
+  keyboard mic never auto-wins. Design in
+  `ai/specifications/2026-12-25-audio-reset-and-mic-priority-design.md`;
+  unit-tested offline but **not yet validated live** on the console.
 
 ## Pending items
 
@@ -95,9 +109,27 @@
   / TheGamesDB) for future consoles/titles.
 - Validate LAN-only SSH key auth and Ethernet-to-Wi-Fi failover on the target
   while retaining local console access.
+- `tools/fix-audio.py --reset` was **applied live on the console (2026-12-25)**:
+  the V1 unit, install dir and saved state are gone; the daemon is now
+  `not-found`. Live inspection found a **hand-tuned mic drop-in already in place**
+  that is stronger than the generated one (regex prefer + disables the keyboard
+  mic) and is working, so `mic-priority` was deliberately **not** run there;
+  the headset soft-mixer drop-in was preserved. Still pending (owner, by hand):
+  remove the old iconless `meu-console` non-Steam shortcut from the Steam library.
+- **Shortcut artwork ("arte própria"):** the Emulators shortcut (owner calls it
+  "rooms") has a proper cover + icon; the other meu-console shortcuts show as
+  plain-text tiles in the Steam library. Give them cover + icon art in the
+  meu-console visual language (dark `#0b0f14`, rounded ~14-16px, light text
+  `#eaf0f6`/`#9aa7b4`, per-item accent). Open: which shortcuts, and custom art
+  vs. real brand logos (SteamGridDB) for streaming. No install mechanism for
+  Steam grid art exists in the repo yet.
 
 ## Next action
 
+- Owner is verifying the console is on and reachable; once its current IP is
+  known, apply `fix-audio.py` live and validate the mic priority.
+- Converge the shortcut-artwork direction (reference = "rooms"), then build a
+  reproducible grid-art install path + the art assets.
 - Wait for the owner's decision on the local media and child-profile approach
   after independent research; the console remains clean for Steam games,
   emulation (ES-DE), and streaming apps.

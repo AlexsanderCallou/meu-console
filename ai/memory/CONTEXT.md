@@ -114,22 +114,29 @@
   `not-found`. Live inspection found a **hand-tuned mic drop-in already in place**
   that is stronger than the generated one (regex prefer + disables the keyboard
   mic) and is working, so `mic-priority` was deliberately **not** run there;
-  the headset soft-mixer drop-in was preserved. Still pending (owner, by hand):
-  remove the old iconless `meu-console` non-Steam shortcut from the Steam library.
-- **Shortcut artwork ("arte própria"):** the Emulators shortcut (owner calls it
-  "rooms") has a proper cover + icon; the other meu-console shortcuts show as
-  plain-text tiles in the Steam library. Give them cover + icon art in the
-  meu-console visual language (dark `#0b0f14`, rounded ~14-16px, light text
-  `#eaf0f6`/`#9aa7b4`, per-item accent). Open: which shortcuts, and custom art
-  vs. real brand logos (SteamGridDB) for streaming. No install mechanism for
-  Steam grid art exists in the repo yet.
+  the headset soft-mixer drop-in was preserved. The dead audio-shortcut launcher
+  files were moved to `~/.local/share/meu-console/.removed-<ts>/`. Still pending
+  (owner, by hand with the controller — Steam is running, so editing the binary
+  shortcuts.vdf live would not stick): remove the old iconless `meu-console`
+  non-Steam shortcut (Library → gear → Manage → Remove non-Steam game).
+- **Shortcut artwork ("arte própria") — essentially already done on the console.**
+  Live inspection of `userdata/<id>/config/grid/` showed the 11 streaming apps
+  **and Paramount+** all have real covers (SteamGridDB), and the Emulators
+  shortcut (owner calls it "rooms") has custom PNG art. The
+  only art-less tile was the dead audio `meu-console` shortcut, which is being
+  removed (not re-arted). Grid naming convention here: `<unsigned-appid>p.png`
+  (portrait "capa"), `<appid>.png`, `_hero`, `_logo`. A reusable meu-console
+  brand kit (gamepad concept A: icon 256 + cover 600x900 + Pillow generator)
+  lives in `tools/meu-console-art/` as a future asset if a master meu-console
+  tile is ever wanted. No grid-art installer was built (no current need).
 
 ## Next action
 
-- Owner is verifying the console is on and reachable; once its current IP is
-  known, apply `fix-audio.py` live and validate the mic priority.
-- Converge the shortcut-artwork direction (reference = "rooms"), then build a
-  reproducible grid-art install path + the art assets.
+- Owner to remove the dead `meu-console` non-Steam tile with the controller
+  (Library → gear → Manage → Remove non-Steam game). That is the last step of
+  the audio/artwork cleanup; everything else is done.
+- The branch `2026-12-25-audio-reset-mic-priority` is pushed to GitHub (origin).
+  Merging it to `main`, or opening a PR, is still owner-gated.
 - Wait for the owner's decision on the local media and child-profile approach
   after independent research; the console remains clean for Steam games,
   emulation (ES-DE), and streaming apps.
